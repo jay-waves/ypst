@@ -452,6 +452,25 @@ fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
     Ok(result)
 }
 
+const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRAGMENT]
+       ypst serve [--site-root DIR] [--port PORT]
+
+  ypst serve note.typ --root . --fragment L42
+    Compile once into the managed preview directory, start or reuse the shared
+    background server at 127.0.0.1:8765, print the page URL to stdout, then exit.
+    Rerun after edits to reload open pages. --fragment selects a source line
+    (L42) or a named anchor. --root defaults to the working directory.
+    This mode rejects --site-root.
+
+  ypst serve --site-root _site --port 8766
+    Serve existing files over HTTP on 127.0.0.1. The server stays in the
+    foreground until Ctrl+C. The startup URL and directory go to stderr.
+    Defaults are the working directory and port 8765.
+
+Both modes take arguments and files, with no stdin input.
+Diagnostics go to stderr. Use ypst stop for the shared background server.
+"#;
+
 fn run() -> Result<i32, String> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -471,14 +490,34 @@ fn run() -> Result<i32, String> {
                 .get(1)
                 .is_some_and(|arg| arg == "--help" || arg == "-h") =>
         {
-            println!(
-                "Usage: ypst serve INPUT [--root DIR] [--fragment FRAGMENT]\n       ypst serve [--site-root DIR] [--port PORT]"
-            );
+            print!("{SERVE_HELP}");
             return Ok(0);
         }
         Some("--help") | Some("-h") if args.len() == 1 => {
-            println!(
-                "Usage: ypst <compile|serve|stop|install> [OPTIONS]\n\ncompile INPUT [OUTPUT] [--pdf | --site-root DIR] [-- TYPST_OPTIONS]\nserve INPUT [--root DIR] [--fragment FRAGMENT] | --site-root DIR [--port PORT]\nstop\ninstall\n\nRepository and documentation: https://github.com/jay-waves/ypst"
+            print!(
+                r#"ypst — compile Typst documents to HTML or PDF
+
+Usage: ypst compile [OPTIONS] INPUT [OUTPUT]
+       ypst serve INPUT [--root DIR] [--fragment FRAGMENT]
+       ypst serve [--site-root DIR] [--port PORT]
+       ypst stop
+       ypst install
+
+Examples:
+  ypst compile note.typ                           Write note.html.
+  ypst compile note.typ --pdf                     Write note.pdf.
+  ypst compile note.typ --root . --site-root _site  Write _site/note.typ/index.html.
+  ypst serve note.typ                             Compile once and print a preview URL to stdout.
+  ypst serve --site-root _site                     Serve existing files until Ctrl+C; URL on stderr.
+  ypst stop                                       Stop the shared background preview server.
+  ypst install                                    Install the bundled Typst template.
+
+Compile and serve take file paths, with no document input on stdin.
+Compiled documents go to disk. Diagnostics go to stderr. Exit status is 0 on
+success and 1 on failure.
+Use ypst compile --help or ypst serve --help for details.
+Repository and documentation: https://github.com/jay-waves/ypst
+"#
             );
             return Ok(0);
         }
@@ -523,8 +562,26 @@ fn run() -> Result<i32, String> {
         && args.len() == 2
         && matches!(args[1].as_str(), "--help" | "-h")
     {
-        println!(
-            "Usage: ypst compile [OPTIONS] INPUT [OUTPUT]\n\n  -o, --output PATH       Output path (.pdf selects PDF)\n      --site-root DIR     Write a site bundle\n      --assets-url URL    Public URL for shared site styles\n      --root DIR          Typst project root\n      --pdf               Output PDF (default: HTML)\n  -f, --format FORMAT     Explicit output format: html or pdf\n\nOther Typst compile options are forwarded; use -- to pass them through explicitly.\nRepository and documentation: https://github.com/jay-waves/ypst"
+        print!(
+            r#"Usage: ypst compile [OPTIONS] INPUT [OUTPUT]
+
+  ypst compile note.typ                       Write note.html beside the source.
+  ypst compile note.typ report.pdf            Write PDF to report.pdf.
+  ypst compile docs/note.typ --root docs --site-root _site
+    Write _site/note.typ/index.html and shared assets under _site/_shared.
+
+  -o, --output PATH       Set OUTPUT instead of using a positional path.
+      --pdf               Select PDF. HTML is the default.
+  -f, --format FORMAT     Select html or pdf explicitly.
+      --root DIR          Set the Typst project root (default: working directory).
+      --site-root DIR     Write an HTML bundle using the source path relative to --root.
+      --assets-url URL    Set the public URL prefix for shared styles in site mode.
+
+Use -- to forward Typst options explicitly, e.g. -- --font-path ./fonts.
+Compile reads files and writes artifacts to disk. A dash cannot select stdin or
+stdout. Compile normally leaves stdout empty. Diagnostics go to stderr and use
+short format by default.
+"#
         );
         return Ok(0);
     }
