@@ -463,7 +463,9 @@ const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRA
 
   ypst serve --site-root _site --port 8766
     Serve existing files over HTTP on 127.0.0.1. The server stays in the
-    foreground until Ctrl+C. The startup URL and directory go to stderr.
+    foreground until Ctrl+C. After updating the site, rerun this command with
+    the same directory and port to reload open pages once and exit.
+    The startup URL and directory go to stderr. A reload prints the URL to stdout.
     Defaults are the working directory and port 8765.
 
 Both modes take arguments and files, with no stdin input.
