@@ -156,8 +156,7 @@ fn remap_diagnostic(
     let Some(capture) = PATTERN.captures(line) else {
         return line.into();
     };
-    let name = capture[1].strip_prefix(r"\\?\").unwrap_or(&capture[1]);
-    let same = fs::canonicalize(name)
+    let same = fs::canonicalize(&capture[1])
         .ok()
         .zip(fs::canonicalize(entry).ok())
         .is_some_and(|(a, b)| a == b);
@@ -1070,6 +1069,15 @@ mod tests {
             remap_diagnostic(&line, entry.path(), "note.typ", 5, 1),
             "note.typ:3:7: error: bad value"
         );
+        #[cfg(windows)]
+        {
+            let path = fs::canonicalize(entry.path()).unwrap();
+            let line = format!("{}:4:7: error: bad value", path.display());
+            assert_eq!(
+                remap_diagnostic(&line, entry.path(), "note.typ", 5, 1),
+                "note.typ:3:7: error: bad value"
+            );
+        }
         let unrelated = "import.typ:4:7: error: bad value";
         assert_eq!(
             remap_diagnostic(unrelated, entry.path(), "note.typ", 5, 1),
