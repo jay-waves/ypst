@@ -288,6 +288,15 @@ stderr, with short diagnostics mapped to the original source. It starts or
 reuses the native service on `127.0.0.1:8765`, which either ypst or cmrak can
 stop. A service hosting another directory on the same port is not reused.
 
+Preview builds for the same project share a lock because they share image
+files. Externalized images under `_shared/typst/preview-images` are keyed by
+the canonical source path relative to `--root`, or by the download URL and
+detected format. Preview compilation stages both the HTML and image changes.
+Identical image bytes reuse any staged or previously published copy. After
+success the compiler replaces changed images and then publishes the HTML. The
+server revalidates these images using ETags. Site exports keep the existing
+content-based image names under `_shared/typst/images`.
+
 After publishing the HTML, `serve INPUT` sends the server a loopback HTTP notification. Pass
 `--fragment section` (with or without `#`) to include a jump to that fragment.
 The server reads the revision before serving the HTML and uses SSE to

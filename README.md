@@ -96,12 +96,15 @@ packages are not rewritten. In site mode, set image `width`, `height`, and
 
 `ypst serve INPUT` compiles once, prints the preview URL, and starts or reuses
 the local service on port 8765. Rerun `serve INPUT` after edits to reload open
-previews after successful compilation. The service is shared with cmrak.
+previews after successful compilation. An externalized preview image keeps
+its URL when its contents change and its source and format stay the same.
+The service is shared with cmrak.
 Use `ypst serve --site-root _site --port 8765` to host an existing site.
 After updating the files, rerun `serve --site-root` with the same directory and
 port to reload open pages once. The second command prints the URL and exits.
 
-Generated HTML pages use a `TY` browser tab icon.
+Generated HTML pages use a `TY` browser tab icon. If the page has no title,
+ypst sets it to the source filename without the `.typ` extension.
 
 ```sh
 ypst serve note.typ --fragment L42

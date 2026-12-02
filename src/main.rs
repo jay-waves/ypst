@@ -598,7 +598,8 @@ short format by default.
         );
         return Ok(0);
     }
-    if args.is_empty() || args[0] != "compile" {
+    let preview = args.first().is_some_and(|arg| arg == "__compile_preview");
+    if !preview && args.first().is_none_or(|arg| arg != "compile") {
         return Command::new("typst")
             .args(&args)
             .status()
@@ -611,6 +612,9 @@ short format by default.
         site,
         assets_url,
     } = parse_compile_options(&args[1..])?;
+    if preview && site.is_none() {
+        return Err("preview output requires --site-root".into());
+    }
     if positional.is_empty() {
         return Command::new("typst")
             .args(&args)
@@ -709,10 +713,9 @@ short format by default.
             return Err("bundle output must not contain the shared assets directory".into());
         }
     }
-    let site_images = site.as_ref().map(|site| site_images::SiteImages {
-        site: site.clone(),
-        page: output.clone(),
-    });
+    let site_images = site
+        .as_ref()
+        .map(|site| site_images::SiteImages::new(site.clone(), output.clone(), preview));
     let prepared =
         preprocess::Prepared::with_site_images(&source, &project_root, !pdf, site_images.as_ref())?;
     let processed = &prepared.text;
@@ -744,7 +747,17 @@ short format by default.
     } else {
         output.clone()
     };
+    let title = source
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or("Document");
     fs::create_dir_all(target.parent().ok_or("invalid output")?).map_err(|e| e.to_string())?;
+    // Compile the preview out of view until its images and HTML are ready.
+    let staged_preview = preview
+        .then(|| tempfile::tempdir_in(&output))
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let mut compiler = Command::new("typst");
     compiler.arg("compile");
     let entry;
@@ -774,30 +787,13 @@ short format by default.
             "ypst-template-bundle=true",
             "--input",
             &format!("ypst-template-assets-prefix={prefix}"),
-            "--input",
-            &format!(
-                "ypst-template-title={}",
-                source
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("Document")
-            ),
         ]);
         entry = Some(temp);
     } else {
         entry = changed_entry(&source, &source_text, processed)?;
         compiler.args(["--format", "html", "--features", "html"]);
-        compiler.args([
-            "--input",
-            &format!(
-                "ypst-template-title={}",
-                source
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("Document")
-            ),
-        ]);
     }
+    compiler.args(["--input", &format!("ypst-template-title={title}")]);
     if !pass
         .iter()
         .any(|x| x == "--root" || x.starts_with("--root="))
@@ -828,7 +824,11 @@ short format by default.
     }
     compiler
         .arg(entry.as_ref().map(|t| t.path()).unwrap_or(&source))
-        .arg(&output);
+        .arg(
+            staged_preview
+                .as_ref()
+                .map_or(output.as_path(), tempfile::TempDir::path),
+        );
     let status = run_compiler(
         &mut compiler,
         entry.as_ref().map(|e| e.path()),
@@ -840,17 +840,21 @@ short format by default.
     if !status.success() {
         return Ok(status.code().unwrap_or(1));
     }
-    finish_html(&target)?;
+    if let Some(staged) = staged_preview {
+        let page = staged.path().join("index.html");
+        finish_html(&page, title)?;
+        site_images.unwrap().publish()?;
+        fs::rename(page, &target).map_err(|e| format!("write {}: {e}", target.display()))?;
+    } else {
+        finish_html(&target, title)?;
+    }
     Ok(0)
 }
 
-fn finish_html(path: &Path) -> Result<(), String> {
+fn finish_html(path: &Path, title: &str) -> Result<(), String> {
     let html = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let output = svg_glyphs::optimize(&html).replacen(
-        "</head>",
-        concat!(include_str!("../html/favicon.html"), "</head>"),
-        1,
-    );
+    let mut output = svg_glyphs::optimize(&html);
+    finish_html_head(&mut output, title);
     if output != html {
         let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
             .map_err(|e| e.to_string())?;
@@ -860,6 +864,52 @@ fn finish_html(path: &Path) -> Result<(), String> {
             .map_err(|e| format!("write {}: {e}", path.display()))?;
     }
     Ok(())
+}
+
+fn finish_html_head(html: &mut String, fallback_title: &str) {
+    static TAGS: LazyLock<Regex> = LazyLock::new(|| {
+        // Consume quoted attributes and inactive markup as units so their
+        // contents cannot be mistaken for a title or a head boundary.
+        let attrs = r#"(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?"#;
+        Regex::new(&format!(
+            r"(?isx)
+            <!-- .*? -->
+            | <script{attrs}> .*? </script\s*>
+            | <style{attrs}> .*? </style\s*>
+            | <template{attrs}> .*? </template\s*>
+            | <noscript{attrs}> .*? </noscript\s*>
+            | <title{attrs}> (?P<title>.*?) </title\s*>
+            | <(?:html|head|meta|base|link){attrs}>
+            | (?P<end></(?:head|html)\s*>|<[a-z][a-z0-9:-]*{attrs}>)",
+        ))
+        .unwrap()
+    });
+
+    let mut title = None;
+    for token in TAGS.captures_iter(html) {
+        if let Some(text) = token.name("title") {
+            title.get_or_insert(text);
+        }
+        let Some(end) = token.name("end") else {
+            continue;
+        };
+
+        let favicon = include_str!("../html/favicon.html");
+        match title {
+            None => {
+                let fallback = quick_xml::escape::partial_escape(fallback_title);
+                html.insert_str(end.start(), &format!("<title>{fallback}</title>{favicon}"));
+            }
+            Some(text) => {
+                let blank = text.as_str().trim().is_empty().then(|| text.range());
+                html.insert_str(end.start(), favicon);
+                if let Some(range) = blank {
+                    html.replace_range(range, &quick_xml::escape::partial_escape(fallback_title));
+                }
+            }
+        }
+        return;
+    }
 }
 
 fn is_source_diagnostic(message: &str) -> bool {
@@ -949,6 +999,39 @@ mod tests {
         assert!(!template.contains("read(\"monaspace.css\")"));
         assert!(THEME.contains("\"Monaspace Neon\", Consolas, Menlo, ui-monospace, monospace"));
         assert!(template.contains("document.title = \" + repr(title)"));
+    }
+
+    #[test]
+    fn html_head_uses_source_title_when_the_page_title_is_missing_or_blank() {
+        let favicon = include_str!("../html/favicon.html");
+        let fallback = "notes &lt;draft&gt; &amp; 图";
+        let script = r#"<script>const html = "<title>example</title></head>";</script>"#;
+        let meta = r#"<meta name="description" content="<title>example</title>">"#;
+        let svg = "<svg><title>Figure description</title></svg>";
+        for (original, expected) in [
+            (
+                format!("<html><head>{meta}{script}</head><body>{svg}</body></html>"),
+                format!(
+                    "<html><head>{meta}{script}<title>{fallback}</title>{favicon}</head><body>{svg}</body></html>"
+                ),
+            ),
+            (
+                "<html><head><title lang=\"en\"> \n</title></head></html>".into(),
+                format!("<html><head><title lang=\"en\">{fallback}</title>{favicon}</head></html>"),
+            ),
+            (
+                "<html><head><title>Custom &amp; title</title></head></html>".into(),
+                format!("<html><head><title>Custom &amp; title</title>{favicon}</head></html>"),
+            ),
+            (
+                "<html><body>Hello</body></html>".into(),
+                format!("<html><title>{fallback}</title>{favicon}<body>Hello</body></html>"),
+            ),
+        ] {
+            let mut html = original;
+            finish_html_head(&mut html, "notes <draft> & 图");
+            assert_eq!(html, expected);
+        }
     }
 
     #[test]

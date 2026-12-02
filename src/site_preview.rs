@@ -328,7 +328,8 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
     let relative = input
         .strip_prefix(&root)
         .map_err(|_| "input must be inside --root")?;
-    let site = shared_root().join(project_name(&root)).join("typ");
+    let project = project_name(&root);
+    let site = shared_root().join(&project).join("typ");
     let locks = shared_root().join(".locks");
     fs::create_dir_all(&locks).map_err(|e| e.to_string())?;
     let lock = OpenOptions::new()
@@ -336,11 +337,11 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
         .write(true)
         .create(true)
         .truncate(false)
-        .open(locks.join(format!("{}.lock", hash(input.to_string_lossy().as_bytes()))))
+        .open(locks.join(format!("typ-{project}.lock")))
         .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
     let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
-        .arg("compile")
+        .arg("__compile_preview")
         .arg(&input)
         .arg("--site-root")
         .arg(&site)
@@ -610,7 +611,12 @@ mod tests {
         ] {
             assert!(cache_policy(root, Path::new(file)).contains("immutable"));
         }
-        for file in ["/site/index.html", "/site/_shared/typst/latest/theme.css"] {
+        for file in [
+            "/site/index.html",
+            "/site/_shared/typst/latest/theme.css",
+            "/site/project/typ/_shared/typst/preview-images/local/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
+            "/site/project/typ/_shared/typst/preview-images/remote/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
+        ] {
             assert_eq!(cache_policy(root, Path::new(file)), "no-cache");
         }
         assert!(etag_matches("W/\"abc\", \"def\"", "\"abc\""));

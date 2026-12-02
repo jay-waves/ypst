@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use std::{fs, path::Path, time::Duration};
 use typst_syntax::{
     LinkedNode, Source, SyntaxNode,
@@ -107,7 +108,7 @@ where
         .ok_or("invalid temporary directory")?;
     let mut edits = Vec::new();
     let mut downloaded = std::collections::HashMap::<String, String>::new();
-    for (index, (range, call)) in calls.into_iter().enumerate() {
+    for (range, call) in calls {
         let start = if range.start > 0 && source.as_bytes()[range.start - 1] == b'#' {
             range.start - 1
         } else {
@@ -138,7 +139,7 @@ where
                 let bytes = fetch(url.as_str())?;
                 let ext = image_extension(&bytes)
                     .ok_or_else(|| format!("image {remote}: unsupported image format"))?;
-                let filename = format!("{index}.{ext}");
+                let filename = format!("{:x}.{ext}", Sha256::digest(url.as_str().as_bytes()));
                 fs::write(dir.path().join(&filename), bytes).map_err(|e| e.to_string())?;
                 downloaded.insert(url.as_str().to_owned(), filename.clone());
                 filename
@@ -193,8 +194,9 @@ mod tests {
                 .0
                 .is_empty()
         );
-        assert_eq!(output.matches("0.svg").count(), 2);
-        assert!(temp.unwrap().path().join("0.svg").is_file());
+        let filename = format!("{:x}.svg", Sha256::digest(b"https://example.test/a?x=1"));
+        assert_eq!(output.matches(&filename).count(), 2);
+        assert!(temp.unwrap().path().join(filename).is_file());
     }
     #[test]
     fn imagit_downloads_remote_images_and_preserves_other_calls() {
@@ -214,7 +216,8 @@ mod tests {
         let (output, temp) =
             preprocess_with_fetch(source, &root.join("note.typ"), &root, &mut fetch).unwrap();
         assert_eq!(calls, 1);
-        assert_eq!(output.matches("0.svg").count(), 2);
+        let filename = format!("{:x}.svg", Sha256::digest(b"https://example.test/a"));
+        assert_eq!(output.matches(&filename).count(), 2);
         assert!(output.starts_with("#image("));
         assert!(output.contains("width: 50%, alt: \"A\""));
         assert!(output.contains("#let pic = image("));
@@ -222,7 +225,7 @@ mod tests {
         assert!(output.contains("#imagit(path)"));
         assert!(output.contains("#image(\"https://example.test/a\")"));
         assert!(output.contains("`#imagit(\"https://ignored.test\")`"));
-        assert!(temp.unwrap().path().join("0.svg").is_file());
+        assert!(temp.unwrap().path().join(filename).is_file());
     }
     #[test]
     fn native_url_images_are_not_preprocessed() {

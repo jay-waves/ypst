@@ -158,14 +158,19 @@ impl Prepared {
             text.replace_range(range, &value);
         }
         let (text, downloads) = super::assets::preprocess(&text, path, root)?;
-        if let Some(downloads) = downloads {
-            self.downloads.push(downloads);
-        }
         let text = if let Some(site) = site.filter(|_| html) {
-            site.rewrite(&text, path, root)?
+            site.rewrite(
+                &text,
+                path,
+                root,
+                downloads.as_ref().map(tempfile::TempDir::path),
+            )?
         } else {
             text
         };
+        if let Some(downloads) = downloads {
+            self.downloads.push(downloads);
+        }
         self.active.remove(path);
         let changed = text != parsed.text();
         Ok((text, changed))
