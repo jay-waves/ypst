@@ -299,11 +299,13 @@ content-based image names under `_shared/typst/images`.
 
 After publishing the HTML, `serve INPUT` sends the server a loopback HTTP notification. Pass
 `--fragment section` (with or without `#`) to include a jump to that fragment.
-The server reads the revision before serving the HTML and uses SSE to
-announce later revisions so open previews reload. Failed compilations send
-no notification. Hosting an existing directory runs in the foreground and
-uses one revision for the whole site, kept in server memory. Rerun `serve --site-root` with the same directory and port to
-publish a new revision.
+The server reads the revision before serving the HTML. A same-origin SharedWorker
+keeps one SSE connection for open previews and signals tabs to check their page
+revisions after changes or reconnects. Browsers where the worker cannot start
+use short revision checks once a second. Failed compilations send no notification.
+Hosting an existing directory runs in the foreground and uses one revision for
+the whole site, kept in server memory. Rerun `serve --site-root` with the same
+directory and port to publish a new revision.
 
 Short diagnostic remapping canonicalizes the reported path with its Windows
 prefix intact so it can resolve temporary source files on network shares.

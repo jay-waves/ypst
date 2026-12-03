@@ -20,16 +20,12 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/jay-waves/ypst/main/install.ps1 | iex
 ```
 
-Installers download the latest rolling release. If `ypst` is on PATH, the
-installer force-stops processes running that executable and replaces it in
-place. Otherwise it installs to `~/.local/bin` on Linux or
-`%LOCALAPPDATA%/Programs/ypst` on Windows. Set `INSTALL_DIR` (PowerShell:
-`$env:INSTALL_DIR`) to override that destination.
-Linux saves the PATH update in the shell startup configuration. Open a new
-terminal to pick it up. Windows updates the user PATH and the current
-PowerShell session.
-ypst also installs the template at package version `0.1.0`.
-`ypst --version` identifies the executable build commit. Fonts are installed separately.
+The installer replaces an existing `ypst` on PATH and stops its running
+processes. The default install directory is `~/.local/bin` on Linux or
+`%LOCALAPPDATA%/Programs/ypst` on Windows. Override it with `INSTALL_DIR`
+(`$env:INSTALL_DIR` in PowerShell). On Linux, open a new terminal after installing.
+
+The template is installed with ypst. Fonts are a separate download.
 
 ## Write and compile
 
@@ -54,8 +50,6 @@ A statement with a note.#footnote[Supporting details.]
 ypst compile note.typ note.html --root .
 ypst compile note.typ note.pdf
 ypst compile note.typ --root . --site-root _site
-ypst serve note.typ --root .
-ypst stop
 ```
 
 Site output writes `_site/note.typ/index.html`; deploy the entire `_site`
@@ -63,19 +57,13 @@ directory. Write links relative to the output page. Pass native compiler options
 after `--`, for example `-- --font-path ./fonts`. Source directories must be
 writable for temporary preprocessing copies; original sources are not changed.
 
-The template includes `front-matter`, `sidenote`, `definition`, `theorem`,
-`lemma`, `corollary`, and `proof`. Statements, equations, figures, and tables
-support chapter-based numbering and native references. Use
-`#theorem([Name])[Body] <label>` for a named statement.
-HTML offers collapsible headings, expandable footnotes, and automatic system
-light/dark colors. PDF defaults to light A4 portrait with one column:
+Use `#theorem([Name])[Body] <label>` for a named, referenceable theorem.
+PDF defaults to light A4 portrait in one column. To change the layout, replace
+`#show: template` with:
 
 ```typst
 #show: template.with(theme: "dark", layout: "landscape", columns: 2)
 ```
-
-Choose one template show rule. Theme, paper, layout, and column options affect
-PDF; PDF and HTML layouts may differ.
 
 ## Images and drawings
 
@@ -94,39 +82,30 @@ packages are not rewritten. In site mode, set image `width`, `height`, and
 
 ## Preview and fragments
 
-`ypst serve INPUT` compiles once, prints the preview URL, and starts or reuses
-the local service on port 8765. Rerun `serve INPUT` after edits to reload open
-previews after successful compilation. An externalized preview image keeps
-its URL when its contents change and its source and format stay the same.
-The service is shared with cmrak.
-Use `ypst serve --site-root _site --port 8765` to host an existing site.
-After updating the files, rerun `serve --site-root` with the same directory and
-port to reload open pages once. The second command prints the URL and exits.
-
-Generated HTML pages use a `TY` browser tab icon. If the page has no title,
-ypst sets it to the source filename without the `.typ` extension.
-
 ```sh
 ypst serve note.typ --fragment L42
 ypst serve note.typ --fragment section
+ypst serve --site-root _site --port 8765
+ypst stop
 ```
 
-**Line fragments refer only to the entry file**: `L42` means original line 42
-of `note.typ`, never a file reached through `include/import`. HTML anchors
-are sparse, at top-level headings and paragraph starts. If no exact anchor
-exists, navigation uses the nearest preceding anchor, or the first anchor.
-Code, formulas, lists, and reusable content blocks are not individually anchored.
-Existing entry-source `L<number>` labels take precedence. Named fragments still
-work; failed compilations do not trigger navigation. PDF has no line anchors.
+`serve INPUT` compiles and prints a URL on `127.0.0.1:8765`. Open that URL and
+rerun the command after edits to refresh the preview. The server is shared with
+cmrak. After upgrading, run `ypst stop` if an older server is still running.
+
+For existing HTML, open the URL printed by `serve --site-root`. The server runs
+until Ctrl+C. After updating the files, rerun the command with the same directory
+and port to refresh open tabs. Standalone HTML opened directly does not auto-reload.
+
+`L42` jumps near line 42 of the entry file. It refers only to that file, and
+line fragments are available only in HTML. Use a named fragment to jump to a label.
 
 ## Fonts
 
-Headings and prose prefer Georgia and Source Han Serif; code uses Monaspace
-Neon, and math uses New Computer Modern Math. Download `ypst-fonts.tar.xz`
-from the latest release and pass its extracted directory with `--font-path`.
-For HTML, install prose fonts on the viewing device. Standalone HTML loads its
-code font from a CDN; site output packages a local code font.
-Chinese code uses environment-dependent font fallback.
+Download `ypst-fonts.tar.xz` from the latest release and pass its extracted
+directory with `--font-path` when compiling. For HTML, install the prose fonts
+on the device viewing the page. Standalone HTML loads the code font from a CDN.
+Site output includes it.
 
 Georgia is supplied as its original installer and EULA. From the extracted
 font archive, extract it with:
@@ -156,17 +135,16 @@ Alternatively, copy the archive contents into the local package directory:
 | Linux | `${XDG_DATA_HOME:-$HOME/.local/share}/typst/packages/local/ypst-template/0.1.0/` |
 | macOS | `~/Library/Application Support/typst/packages/local/ypst-template/0.1.0/` |
 
-Place `typst.toml` directly inside `0.1.0/`. Linux ignores relative
-`XDG_DATA_HOME` values. First compilation may download `headcount:0.1.1`
-and its dependencies. Fonts remain a separate download.
+Place `typst.toml` directly inside `0.1.0/`. The first compilation may need
+internet access to fetch template dependencies.
 
-Native Typst retains the template's styling and interactions, but `imagit`
-shows a URL, CeTZ needs `cetz-frame(...)`, and ypst's source-line anchors,
-automatic package refresh, site packaging, and SVG deduplication are unavailable.
+With native Typst, `imagit` shows a URL and CeTZ HTML output needs
+`cetz-frame(...)`. Use ypst for site output and source-line navigation.
 
 ## GitHub Actions
 
-The composite action installs Typst `0.15.0`, downloads the latest `ypst` rolling release executable, and installs the local template package. It supports Linux and Windows x64 runners and requires GitHub CLI (`gh`), which is preinstalled on GitHub-hosted runners. Check out the article repository first, then compile and deploy it in your own workflow steps:
+The action installs Typst, ypst, and the template. It supports Linux and
+Windows x64 runners with GitHub CLI (`gh`).
 
 ```yaml
 steps:
@@ -175,8 +153,8 @@ steps:
   - run: ypst compile article.typ article.pdf
 ```
 
-Use a branch, tag, or commit SHA in the `uses` reference to select the action
-revision. The `ypst` binary is always downloaded from the latest rolling release, independently of the selected action revision.
+The action downloads the latest ypst rolling release regardless of the action
+revision you select.
 
 ## Further reading
 
