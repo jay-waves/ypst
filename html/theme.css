@@ -4,7 +4,7 @@
 .vscode-light,
 .theme-light,
 [data-theme="light"] {
-  --md-fg: #363733;
+  --md-fg: #2f302d;
   --md-bg: #fdfdfc;
   --md-muted: #73746e;
   --md-border: #dfe1df;
@@ -12,7 +12,7 @@
   --md-accent: #777c78;
   --md-mark-bg: #e9ecea;
   --md-code-bg: #e9ecea;
-  --md-code-fg: #363733;
+  --md-code-fg: #2f302d;
   --md-pre-bg: #f4f5f4;
   --md-danger: #d1242f;
   --md-alert-important: #8250df;
@@ -528,13 +528,13 @@ body :is(a, button, summary, [role="button"]):focus-visible { outline: 2px solid
 @media print {
   :root, body {
     color-scheme: light !important;
-    --md-fg: #363733 !important;
+    --md-fg: #2f302d !important;
     --md-bg: #fff !important;
     --md-muted: #73746e !important;
     --md-border: #dfe1df !important;
     --md-border-muted: #e9ebe9 !important;
     --md-accent: #777c78 !important;
-    --md-code-fg: #363733 !important;
+    --md-code-fg: #2f302d !important;
     --md-code-bg: #e9ecea !important;
     --md-pre-bg: #f4f5f4 !important;
   }
