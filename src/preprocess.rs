@@ -193,28 +193,27 @@ fn uses_template_show(source: &Source) -> bool {
         modules: &mut BTreeSet<String>,
         wildcard_template_import: &mut bool,
     ) {
-        if let Some(import) = node.get().cast::<ast::ModuleImport>() {
-            if matches!(import.source(), ast::Expr::Str(source) if source.get().split(':').next() == Some("@local/ypst-template"))
-            {
-                match import.imports() {
-                    Some(ast::Imports::Items(items)) => {
-                        for item in items.iter() {
-                            if item.original_name().get() == "template" {
-                                names.insert(item.bound_name().get().to_string());
-                            }
+        if let Some(import) = node.get().cast::<ast::ModuleImport>()
+            && matches!(import.source(), ast::Expr::Str(source) if source.get().split(':').next() == Some("@local/ypst-template"))
+        {
+            match import.imports() {
+                Some(ast::Imports::Items(items)) => {
+                    for item in items.iter() {
+                        if item.original_name().get() == "template" {
+                            names.insert(item.bound_name().get().to_string());
                         }
                     }
-                    Some(ast::Imports::Wildcard) => {
-                        *wildcard_template_import = true;
-                    }
-                    None => {
-                        let module = import
-                            .new_name()
-                            .map(|name| name.get().to_string())
-                            .or_else(|| import.bare_name().ok().map(|name| name.to_string()));
-                        if let Some(module) = module {
-                            modules.insert(module);
-                        }
+                }
+                Some(ast::Imports::Wildcard) => {
+                    *wildcard_template_import = true;
+                }
+                None => {
+                    let module = import
+                        .new_name()
+                        .map(|name| name.get().to_string())
+                        .or_else(|| import.bare_name().ok().map(|name| name.to_string()));
+                    if let Some(module) = module {
+                        modules.insert(module);
                     }
                 }
             }
