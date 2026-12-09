@@ -50,21 +50,17 @@ A statement with a note.#footnote[Supporting details.]
 
 ```sh
 ypst compile note.typ note.html --root .
-ypst compile note.typ note.html --css styles.css
+ypst compile note.typ note.html --default-css
 ypst compile note.typ note.pdf
 ypst compile note.typ --root . --site-root _site
 ```
 
-`--css` adds the named stylesheet after ypst's MathML fallback styles, so it
-also works when the Typst source does not use `ypst-template`. The path is
-relative to the current directory. Standalone HTML embeds the CSS; site output
-stores it as `custom.css` in the page's hashed shared-assets directory. CSS
-`url(...)` references resolve from the HTML page in standalone mode and from
-that shared CSS file in site mode. Use absolute or self-contained asset URLs if
-the same stylesheet must work in both modes. HTML without the template also
-gets collapsible heading sections. When MathML is present, standalone HTML
-embeds the bundled New Computer Modern Math font; site output shares it in the
-hashed asset directory.
+`--default-css` applies ypst's built-in theme when the Typst source does not use
+`ypst-template`. Standalone HTML embeds the styles; site output shares them in
+the page's hashed asset directory. HTML without the template also gets
+collapsible heading sections. When MathML is present, standalone HTML embeds
+the bundled New Computer Modern Math font; site output shares it in the hashed
+asset directory.
 
 Site output writes `_site/note.typ/index.html`; deploy the entire `_site`
 directory. Write links relative to the output page. Pass native compiler options

@@ -115,22 +115,22 @@ the source syntax tree to recognize that macro (including renamed and module
 imports) and only then omits its generic heading wrapper and applies the
 template's SVG styling. Automatically applying the whole template to an
 unrelated Typst document would change its document behavior and require the
-package. The independent MathML and custom CSS resources do not require it.
+package. The independent MathML styling does not require it. Pass
+`--default-css` to apply ypst's bundled theme to a document that does not use
+the template. The flag has no effect when the template already provides its
+theme.
 
 Site output writes `_site/note.typ/index.html`; deploy the entire `_site`
 directory. Links are preserved as written, so use paths relative to the output
 page. Images externalized by site mode do not apply native image set/show rules;
 set `width`, `height`, and `alt` directly on those calls.
 
-Pass `--css styles.css` to add a stylesheet in HTML, including documents that
-do not import the template. Its path is relative to the current directory.
-Standalone output embeds its contents; site output stores `custom.css` beside
-the other hashed shared resources. Relative `url(...)` references therefore
-resolve from the output HTML in standalone mode and from `custom.css` in site
-mode. Use absolute or self-contained URLs for a stylesheet shared by both
-modes. ypst adds MathML layout styles and folds headings in template-free HTML.
-Standalone MathML embeds the bundled New Computer Modern Math font; site output
-stores it in the hashed shared-assets directory.
+Pass `--default-css` to apply ypst's bundled theme to HTML documents that do not
+use `ypst-template`. Standalone output embeds the styles; site output stores
+them with the hashed shared assets. The flag has no effect when the template
+already provides its theme. ypst adds MathML layout styles and folds headings
+in template-free HTML. Standalone MathML embeds the bundled New Computer Modern
+Math font; site output stores it in the hashed shared-assets directory.
 
 Standalone HTML embeds styles and scripts; its code font loads from a CDN with
 local fallbacks. PDF remains available with `ypst compile note.typ note.pdf`.
