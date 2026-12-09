@@ -13,8 +13,9 @@ use typst_syntax::{
 #[derive(Default)]
 pub struct Prepared {
     pub text: String,
+    pub uses_ypst_template: bool,
+    pub uses_template_show: bool,
     files: Vec<tempfile::NamedTempFile>,
-    downloads: Vec<tempfile::TempDir>,
     copies: BTreeMap<PathBuf, PathBuf>,
     active: BTreeSet<PathBuf>,
 }
@@ -45,10 +46,15 @@ impl Prepared {
         }
         let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let parsed = Source::detached(source.clone());
+        if self.active.len() == 1 {
+            self.uses_template_show = uses_template_show(&parsed);
+        }
         let mut references = Vec::new();
+        let mut uses_ypst_template = false;
         fn visit(
             node: &LinkedNode<'_>,
             out: &mut Vec<(std::ops::Range<usize>, String, Option<String>)>,
+            uses_ypst_template: &mut bool,
         ) {
             let expr = node
                 .get()
@@ -58,6 +64,9 @@ impl Prepared {
             if let Some(ast::Expr::Str(value)) = expr
                 && let Some(target) = node.find(value.span())
             {
+                if value.get().split(':').next() == Some("@local/ypst-template") {
+                    *uses_ypst_template = true;
+                }
                 let bare = node
                     .get()
                     .cast::<ast::ModuleImport>()
@@ -67,10 +76,15 @@ impl Prepared {
                 out.push((target.range(), value.get().to_string(), bare));
             }
             for child in node.children() {
-                visit(&child, out);
+                visit(&child, out, uses_ypst_template);
             }
         }
-        visit(&LinkedNode::new(parsed.root()), &mut references);
+        visit(
+            &LinkedNode::new(parsed.root()),
+            &mut references,
+            &mut uses_ypst_template,
+        );
+        self.uses_ypst_template |= uses_ypst_template;
         let mut edits = if html && self.active.len() == 1 {
             line_anchors(&parsed)
         } else {
@@ -157,24 +171,120 @@ impl Prepared {
         for (range, value) in edits.into_iter().rev() {
             text.replace_range(range, &value);
         }
-        let (text, downloads) = super::assets::preprocess(&text, path, root)?;
         let text = if let Some(site) = site.filter(|_| html) {
-            site.rewrite(
-                &text,
-                path,
-                root,
-                downloads.as_ref().map(tempfile::TempDir::path),
-            )?
+            site.rewrite(&text, path, root)?
         } else {
             text
         };
-        if let Some(downloads) = downloads {
-            self.downloads.push(downloads);
-        }
         self.active.remove(path);
         let changed = text != parsed.text();
         Ok((text, changed))
     }
+}
+
+fn uses_template_show(source: &Source) -> bool {
+    let mut names = BTreeSet::new();
+    let mut modules = BTreeSet::new();
+    let mut wildcard_template_import = false;
+
+    fn collect_imports(
+        node: &LinkedNode<'_>,
+        names: &mut BTreeSet<String>,
+        modules: &mut BTreeSet<String>,
+        wildcard_template_import: &mut bool,
+    ) {
+        if let Some(import) = node.get().cast::<ast::ModuleImport>() {
+            if matches!(import.source(), ast::Expr::Str(source) if source.get().split(':').next() == Some("@local/ypst-template"))
+            {
+                match import.imports() {
+                    Some(ast::Imports::Items(items)) => {
+                        for item in items.iter() {
+                            if item.original_name().get() == "template" {
+                                names.insert(item.bound_name().get().to_string());
+                            }
+                        }
+                    }
+                    Some(ast::Imports::Wildcard) => {
+                        *wildcard_template_import = true;
+                    }
+                    None => {
+                        let module = import
+                            .new_name()
+                            .map(|name| name.get().to_string())
+                            .or_else(|| import.bare_name().ok().map(|name| name.to_string()));
+                        if let Some(module) = module {
+                            modules.insert(module);
+                        }
+                    }
+                }
+            }
+        }
+        for child in node.children() {
+            collect_imports(&child, names, modules, wildcard_template_import);
+        }
+    }
+
+    fn contains_template_binding(
+        node: &LinkedNode<'_>,
+        names: &BTreeSet<String>,
+        modules: &BTreeSet<String>,
+        wildcard_template_import: bool,
+    ) -> bool {
+        if let Some(ast::Expr::Ident(name)) = node.get().cast::<ast::Expr>()
+            && (names.contains(name.get().as_str())
+                || (wildcard_template_import && name.get().as_str() == "template"))
+        {
+            return true;
+        }
+        if let Some(ast::Expr::FieldAccess(access)) = node.get().cast::<ast::Expr>()
+            && access.field().get().as_str() == "template"
+            && let ast::Expr::Ident(module) = access.target()
+            && modules.contains(module.get().as_str())
+        {
+            return true;
+        }
+        node.children().any(|child| {
+            contains_template_binding(&child, names, modules, wildcard_template_import)
+        })
+    }
+
+    fn find_template_use(
+        node: &LinkedNode<'_>,
+        names: &BTreeSet<String>,
+        modules: &BTreeSet<String>,
+        wildcard_template_import: bool,
+    ) -> bool {
+        let candidate = node
+            .get()
+            .cast::<ast::ShowRule>()
+            .map(|show| show.transform().to_untyped())
+            .or_else(|| {
+                node.get()
+                    .cast::<ast::FuncCall>()
+                    .map(|call| call.callee().to_untyped())
+            });
+        if candidate.is_some_and(|candidate| {
+            contains_template_binding(
+                &LinkedNode::new(candidate),
+                names,
+                modules,
+                wildcard_template_import,
+            )
+        }) {
+            return true;
+        }
+        node.children()
+            .any(|child| find_template_use(&child, names, modules, wildcard_template_import))
+    }
+
+    let root = LinkedNode::new(source.root());
+    collect_imports(
+        &root,
+        &mut names,
+        &mut modules,
+        &mut wildcard_template_import,
+    );
+    find_template_use(&root, &names, &modules, wildcard_template_import)
 }
 
 /// Sparse anchors refer only to the entry source, before any rewriting.
@@ -241,6 +351,43 @@ fn line_anchors(source: &Source) -> Vec<(std::ops::Range<usize>, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_template_show_by_imported_symbol_not_rendered_html() {
+        for source in [
+            "#import \"@local/ypst-template:0.1.0\": template\n#show: template",
+            "#import \"@local/ypst-template:0.1.0\": template as doc_template\n#show: doc_template.with(theme: \"light\")",
+            "#import \"@local/ypst-template:0.1.0\" as theme\n#show: theme.template",
+            "#import \"@local/ypst-template:0.1.0\": *\n#show: template",
+        ] {
+            assert!(uses_template_show(&Source::detached(source)), "{source}");
+        }
+        let source = Source::detached(
+            "#import \"@local/ypst-template:0.1.0\": template\n#show heading: strong",
+        );
+        assert!(!uses_template_show(&source));
+        let source = Source::detached(
+            "#import \"@local/ypst-template:0.1.0\"\n#import \"other.typ\": template\n#show: template",
+        );
+        assert!(!uses_template_show(&source));
+    }
+
+    #[test]
+    fn marks_only_literal_local_template_imports_for_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        for (text, expected) in [
+            ("#let x = 1", false),
+            ("#import \"@local/ypst-template:0.1.0\": template", true),
+            ("#import package_path: template", false),
+        ] {
+            let entry = root.join("main.typ");
+            fs::write(&entry, text).unwrap();
+            let prepared = Prepared::new(&entry, &root, false).unwrap();
+            assert_eq!(prepared.uses_ypst_template, expected, "{text}");
+        }
+    }
+
     #[test]
     fn entry_line_anchors_preserve_original_positions_and_compile() {
         let dir = tempfile::tempdir().unwrap();

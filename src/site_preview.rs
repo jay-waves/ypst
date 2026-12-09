@@ -704,7 +704,6 @@ mod tests {
             "/site/index.html",
             "/site/_shared/typst/latest/theme.css",
             "/site/project/typ/_shared/typst/preview-images/local/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
-            "/site/project/typ/_shared/typst/preview-images/remote/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
         ] {
             assert_eq!(cache_policy(root, Path::new(file)), "no-cache");
         }

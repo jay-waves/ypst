@@ -1,8 +1,8 @@
-mod assets;
 mod preprocess;
 mod site_images;
 mod site_preview;
 mod svg_glyphs;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::{
@@ -22,6 +22,8 @@ const THEME: &str = include_str!("../html/theme.css");
 const HIGHLIGHT_CSS: &str = include_str!("../html/highlight.css");
 const FOOTNOTES: &str = include_str!("../html/footnotes.css");
 const HEADINGS: &str = include_str!("../html/headings.css");
+const MATHML_CSS: &str = include_str!("../html/mathml.css");
+const MATH_FONT: &[u8] = include_bytes!("../fonts/NewCMMath-Regular.otf");
 
 const PACKAGE_FILES: &[(&str, &str)] = &[
     ("typst.toml", include_str!("../typst.toml")),
@@ -235,8 +237,20 @@ fn validate_output(source: &Path, output: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn shared_assets(root: &Path) -> Result<PathBuf, String> {
+fn math_font_name() -> String {
+    let digest = format!("{:x}", Sha256::digest(MATH_FONT));
+    format!("ypst-NewCMMath-{}.otf", &digest[..16])
+}
+
+fn shared_assets(
+    root: &Path,
+    custom_css: Option<&str>,
+    template: bool,
+    has_mathml: Option<bool>,
+) -> Result<PathBuf, String> {
     let css = [MONASPACE_CSS, THEME, HIGHLIGHT_CSS, FOOTNOTES, HEADINGS].join("\n");
+    let font_name = math_font_name();
+    let mathml_css = MATHML_CSS.replace("__YPST_MATH_FONT_URL__", &font_name);
     let js = format!(
         "(() => {{\n{}\n{}\n{}\n{}\n}})();\n",
         include_str!("../html/links.js"),
@@ -244,24 +258,37 @@ fn shared_assets(root: &Path) -> Result<PathBuf, String> {
         include_str!("../html/headings.js"),
         include_str!("../html/line_navigation.js")
     );
+    let mut files: Vec<(&str, &[u8])> = vec![("mathml.css", mathml_css.as_bytes())];
+    if template {
+        files.extend([
+            ("theme.css", css.as_bytes()),
+            ("theme.js", js.as_bytes()),
+            ("monaspace.woff", MONASPACE_WOFF),
+        ]);
+    }
+    files.push((font_name.as_str(), MATH_FONT));
+    if let Some(custom_css) = custom_css {
+        files.push(("custom.css", custom_css.as_bytes()));
+    }
     let mut hash = Sha256::new();
-    for (name, data) in [
-        ("theme.css", css.as_bytes()),
-        ("theme.js", js.as_bytes()),
-        ("monaspace.woff", MONASPACE_WOFF),
-    ] {
+    for (name, data) in &files {
         hash.update(name.as_bytes());
         hash.update(data);
     }
     let dir = root
         .join("_shared/typst")
         .join(&format!("{:x}", hash.finalize())[..16]);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    for (name, data) in [
-        ("theme.css", css.as_bytes()),
-        ("theme.js", js.as_bytes()),
-        ("monaspace.woff", MONASPACE_WOFF),
-    ] {
+    let needed = |name: &str| {
+        let math_asset = name == "mathml.css" || name.starts_with("ypst-NewCMMath-");
+        !math_asset || has_mathml == Some(true)
+    };
+    if files.iter().any(|(name, _)| needed(name)) {
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    for (name, data) in files {
+        if !needed(name) {
+            continue;
+        }
         let path = dir.join(name);
         if fs::read(&path).ok().as_deref() != Some(data) {
             let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
@@ -335,6 +362,7 @@ struct CompileOptions {
     positional: Vec<String>,
     site: Option<PathBuf>,
     assets_url: Option<String>,
+    css: Option<PathBuf>,
 }
 
 fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
@@ -343,6 +371,7 @@ fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
         positional: Vec::new(),
         site: None,
         assets_url: None,
+        css: None,
     };
     let mut output = None;
     let mut pdf = false;
@@ -361,7 +390,10 @@ fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
                 return Err("--pdf does not accept a value".into());
             }
             pdf = true;
-        } else if matches!(flag, "--site-root" | "--assets-url" | "--output" | "-o") {
+        } else if matches!(
+            flag,
+            "--site-root" | "--assets-url" | "--output" | "-o" | "--css"
+        ) {
             let value = if let Some(value) = inline {
                 value.to_owned()
             } else {
@@ -376,6 +408,7 @@ fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
             match flag {
                 "--site-root" => result.site = Some(value.into()),
                 "--assets-url" => result.assets_url = Some(value),
+                "--css" => result.css = Some(value.into()),
                 _ => output = Some(value),
             }
         } else if arg.starts_with('-') {
@@ -577,6 +610,7 @@ Repository and documentation: https://github.com/jay-waves/ypst
       --root DIR          Set the Typst project root (default: working directory).
       --site-root DIR     Write an HTML bundle using the source path relative to --root.
       --assets-url URL    Set the public URL prefix for shared styles in site mode.
+      --css PATH          Add a CSS file to the HTML output.
 
 Use -- to forward Typst options explicitly, e.g. -- --font-path ./fonts.
 Compile reads files and writes artifacts to disk. A dash cannot select stdin or
@@ -611,6 +645,7 @@ short format by default.
         positional,
         site,
         assets_url,
+        css,
     } = parse_compile_options(&args[1..])?;
     if preview && site.is_none() {
         return Err("preview output requires --site-root".into());
@@ -632,13 +667,6 @@ short format by default.
         return Err("stdin and stdout are not supported".into());
     }
     let source = fs::canonicalize(&positional[0]).map_err(|e| e.to_string())?;
-    let package = compile_package_directory(&pass)?;
-    if ensure_package(&package)? {
-        eprintln!(
-            "Updated @local/ypst-template:0.1.0 to commit {BUILD_COMMIT} at {}",
-            package.display()
-        );
-    }
     let format_opt = pass
         .iter()
         .position(|x| x == "--format" || x == "-f")
@@ -666,6 +694,14 @@ short format by default.
         return Err("source is outside --root".into());
     }
     let pdf = format_opt.as_deref() == Some("pdf");
+    if pdf && css.is_some() {
+        return Err("--css is only supported for HTML output".into());
+    }
+    let css_path = css
+        .as_deref()
+        .map(fs::canonicalize)
+        .transpose()
+        .map_err(|e| format!("cannot read --css file: {e}"))?;
     if pdf && site.is_some() {
         return Err("--site-root is only supported for HTML".into());
     }
@@ -695,6 +731,23 @@ short format by default.
         source.with_extension(if pdf { "pdf" } else { "html" })
     };
     validate_output(&source, &output)?;
+    if let Some(css_path) = &css_path {
+        let output_path = fs::canonicalize(&output).unwrap_or_else(|_| {
+            if output.is_absolute() {
+                output.clone()
+            } else {
+                cwd.join(&output)
+            }
+        });
+        if output_path == *css_path {
+            return Err("output must not overwrite --css source".into());
+        }
+    }
+    let css = css_path
+        .as_deref()
+        .map(fs::read_to_string)
+        .transpose()
+        .map_err(|e| format!("cannot read --css file: {e}"))?;
     if site.is_some()
         && output
             .extension()
@@ -718,6 +771,15 @@ short format by default.
         .map(|site| site_images::SiteImages::new(site.clone(), output.clone(), preview));
     let prepared =
         preprocess::Prepared::with_site_images(&source, &project_root, !pdf, site_images.as_ref())?;
+    if prepared.uses_ypst_template {
+        let package = compile_package_directory(&pass)?;
+        if ensure_package(&package)? {
+            eprintln!(
+                "Updated @local/ypst-template:0.1.0 to commit {BUILD_COMMIT} at {}",
+                package.display()
+            );
+        }
+    }
     let processed = &prepared.text;
     if pdf {
         let entry = changed_entry(&source, &source_text, processed)?;
@@ -761,8 +823,10 @@ short format by default.
     let mut compiler = Command::new("typst");
     compiler.arg("compile");
     let entry;
+    let mut mathml_css_url = None;
+    let mut custom_css_url = None;
     if let Some(root) = &site {
-        let assets = shared_assets(root)?;
+        let assets = shared_assets(root, css.as_deref(), prepared.uses_template_show, None)?;
         let prefix = if let Some(url) = assets_url {
             url
         } else {
@@ -771,6 +835,8 @@ short format by default.
                 escape_relative_url(&relative_path(&output, &assets)?)
             )
         };
+        mathml_css_url = Some(format!("{prefix}mathml.css"));
+        custom_css_url = css.as_ref().map(|_| format!("{prefix}custom.css"));
         let text = &processed;
         let mut temp = tempfile::Builder::new()
             .prefix(".typst-bundle-")
@@ -840,21 +906,102 @@ short format by default.
     if !status.success() {
         return Ok(status.code().unwrap_or(1));
     }
-    if let Some(staged) = staged_preview {
-        let page = staged.path().join("index.html");
-        finish_html(&page, title)?;
+    let page = staged_preview
+        .as_ref()
+        .map(|staged| staged.path().join("index.html"))
+        .unwrap_or_else(|| target.clone());
+    let has_mathml = fs::read_to_string(&page)
+        .map_err(|e| format!("read {}: {e}", page.display()))?
+        .contains("<math");
+    if let Some(root) = &site {
+        shared_assets(
+            root,
+            css.as_deref(),
+            prepared.uses_template_show,
+            Some(has_mathml),
+        )?;
+    }
+    if staged_preview.is_some() {
+        finish_html(
+            &page,
+            title,
+            css.as_deref(),
+            custom_css_url.as_deref(),
+            mathml_css_url.as_deref(),
+            prepared.uses_template_show,
+        )?;
         site_images.unwrap().publish()?;
         fs::rename(page, &target).map_err(|e| format!("write {}: {e}", target.display()))?;
     } else {
-        finish_html(&target, title)?;
+        finish_html(
+            &target,
+            title,
+            css.as_deref(),
+            custom_css_url.as_deref(),
+            mathml_css_url.as_deref(),
+            prepared.uses_template_show,
+        )?;
     }
     Ok(0)
 }
 
-fn finish_html(path: &Path, title: &str) -> Result<(), String> {
+fn finish_html(
+    path: &Path,
+    title: &str,
+    css: Option<&str>,
+    custom_css_url: Option<&str>,
+    mathml_css_url: Option<&str>,
+    uses_template_show: bool,
+) -> Result<(), String> {
     let html = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let mut output = svg_glyphs::optimize(&html);
+    let mut output = svg_glyphs::optimize(&html, uses_template_show);
     finish_html_head(&mut output, title);
+    let has_mathml = output.contains("<math");
+    let mut resources = Vec::new();
+    if has_mathml {
+        if let Some(url) = mathml_css_url {
+            resources.push(format!(
+                "<link rel=\"stylesheet\" data-ypst-mathml href=\"{}\">",
+                html_attr(url)
+            ));
+        } else {
+            let font_url = format!("data:font/otf;base64,{}", STANDARD.encode(MATH_FONT));
+            let mathml_css = MATHML_CSS.replace("__YPST_MATH_FONT_URL__", &font_url);
+            resources.push(format!("<style data-ypst-mathml>\n{mathml_css}\n</style>"));
+        }
+    }
+    if !uses_template_show {
+        resources.push(format!("<style data-ypst-headings>\n{HEADINGS}\n</style>"));
+        resources.push(format!(
+            "<script data-ypst-heading-hooks>\ndocument.addEventListener('DOMContentLoaded', () => {{\n{}\n}});\n</script>",
+            include_str!("../html/headings.js")
+        ));
+    }
+    let mut template_css = None;
+    if let Some(url) = custom_css_url {
+        let css = format!(
+            "<link rel=\"stylesheet\" data-ypst-css href=\"{}\">",
+            html_attr(url)
+        );
+        if uses_template_show {
+            template_css = Some(css);
+        } else {
+            resources.push(css);
+        }
+    } else if let Some(css) = css {
+        let css = format!("<style data-ypst-css>\n{}\n</style>", escape_style_end(css));
+        if uses_template_show {
+            template_css = Some(css);
+        } else {
+            resources.push(css);
+        }
+    }
+    if !resources.is_empty() {
+        inject_html_head(&mut output, &resources.join("\n"));
+    }
+    if let Some(css) = template_css {
+        inject_html_body_end(&mut output, &css);
+    }
     if output != html {
         let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
             .map_err(|e| e.to_string())?;
@@ -866,10 +1013,66 @@ fn finish_html(path: &Path, title: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn finish_html_head(html: &mut String, fallback_title: &str) {
+fn inject_html_head(html: &mut String, content: &str) {
+    static HEAD_CLOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^</head\s*>$").unwrap());
+    static BODY_OPEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^<body\b[^>]*>$").unwrap());
+    static HTML_CLOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^</html\s*>$").unwrap());
+    let mut body = None;
+    let mut html_end = None;
+    for token in html_tokens()
+        .captures_iter(html)
+        .filter_map(|capture| capture.name("end"))
+    {
+        let value = token.as_str();
+        if HEAD_CLOSE.is_match(value) {
+            html.insert_str(token.start(), content);
+            return;
+        }
+        if body.is_none() && BODY_OPEN.is_match(value) {
+            body = Some(token.start());
+        } else if html_end.is_none() && HTML_CLOSE.is_match(value) {
+            html_end = Some(token.start());
+        }
+    }
+    if let Some(position) = body.or(html_end) {
+        html.insert_str(position, content);
+    } else {
+        html.insert_str(0, content);
+    }
+}
+
+fn inject_html_body_end(html: &mut String, content: &str) {
+    static BODY_CLOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^</body\s*>$").unwrap());
+    if let Some(position) = html_tokens()
+        .captures_iter(html)
+        .filter_map(|capture| capture.name("end"))
+        .find(|token| BODY_CLOSE.is_match(token.as_str()))
+        .map(|token| token.start())
+    {
+        html.insert_str(position, content);
+    } else {
+        inject_html_head(html, content);
+    }
+}
+
+fn escape_style_end(css: &str) -> String {
+    static END_STYLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</style").unwrap());
+    END_STYLE.replace_all(css, r"<\/style").into_owned()
+}
+
+fn html_attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn html_tokens() -> &'static Regex {
     static TAGS: LazyLock<Regex> = LazyLock::new(|| {
         // Consume quoted attributes and inactive markup as units so their
-        // contents cannot be mistaken for a title or a head boundary.
+        // contents cannot be mistaken for a title or tag boundary.
         let attrs = r#"(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?"#;
         Regex::new(&format!(
             r"(?isx)
@@ -880,19 +1083,30 @@ fn finish_html_head(html: &mut String, fallback_title: &str) {
             | <noscript{attrs}> .*? </noscript\s*>
             | <title{attrs}> (?P<title>.*?) </title\s*>
             | <(?:html|head|meta|base|link){attrs}>
-            | (?P<end></(?:head|html)\s*>|<[a-z][a-z0-9:-]*{attrs}>)",
+            | (?P<end></(?:head|body|html)\s*>|<[a-z][a-z0-9:-]*{attrs}>)",
         ))
         .unwrap()
     });
+    &TAGS
+}
 
+fn finish_html_head(html: &mut String, fallback_title: &str) {
+    static HEAD_END: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^</(?:head|html)\s*>$").unwrap());
+    static BODY_OPEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^<body\b[^>]*>$").unwrap());
     let mut title = None;
-    for token in TAGS.captures_iter(html) {
+    for token in html_tokens().captures_iter(html) {
         if let Some(text) = token.name("title") {
             title.get_or_insert(text);
         }
         let Some(end) = token.name("end") else {
             continue;
         };
+        let tag = end.as_str();
+        if !HEAD_END.is_match(tag) && !BODY_OPEN.is_match(tag) {
+            continue;
+        }
 
         let favicon = include_str!("../html/favicon.html");
         match title {
@@ -968,7 +1182,7 @@ mod tests {
     #[test]
     fn shared_assets_separate_font_and_repair_corruption() {
         let root = tempfile::tempdir().unwrap();
-        let dir = shared_assets(root.path()).unwrap();
+        let dir = shared_assets(root.path(), None, true, Some(true)).unwrap();
         let css = fs::read_to_string(dir.join("theme.css")).unwrap();
         let font = fs::read(dir.join("monaspace.woff")).unwrap();
         assert!(css.contains("url(\"monaspace.woff\")"));
@@ -979,7 +1193,10 @@ mod tests {
             .unwrap()
             .modified()
             .unwrap();
-        assert_eq!(shared_assets(root.path()).unwrap(), dir);
+        assert_eq!(
+            shared_assets(root.path(), None, true, Some(true)).unwrap(),
+            dir
+        );
         assert_eq!(
             fs::metadata(dir.join("monaspace.woff"))
                 .unwrap()
@@ -988,8 +1205,62 @@ mod tests {
             modified
         );
         fs::write(dir.join("monaspace.woff"), b"damaged").unwrap();
-        shared_assets(root.path()).unwrap();
+        shared_assets(root.path(), None, true, Some(true)).unwrap();
         assert_eq!(fs::read(dir.join("monaspace.woff")).unwrap(), font);
+    }
+
+    #[test]
+    fn shared_assets_include_mathml_and_custom_css_in_the_content_hash() {
+        let root = tempfile::tempdir().unwrap();
+        let first =
+            shared_assets(root.path(), Some(".note { color: red }"), false, Some(true)).unwrap();
+        let math_css = fs::read_to_string(first.join("mathml.css")).unwrap();
+        assert!(math_css.contains(&math_font_name()));
+        assert_eq!(fs::read(first.join(math_font_name())).unwrap(), MATH_FONT);
+        assert_eq!(
+            fs::read_to_string(first.join("custom.css")).unwrap(),
+            ".note { color: red }"
+        );
+        assert!(!first.join("theme.css").exists());
+        assert!(!first.join("theme.js").exists());
+        assert!(!first.join("monaspace.woff").exists());
+        let second =
+            shared_assets(root.path(), Some(".note { color: blue }"), false, None).unwrap();
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn shared_assets_skip_math_font_when_no_mathml_is_rendered() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = shared_assets(root.path(), Some(".note { color: red }"), false, None).unwrap();
+        assert!(dir.join("custom.css").is_file());
+        assert!(!dir.join("mathml.css").exists());
+        assert!(!dir.join(math_font_name()).exists());
+        shared_assets(
+            root.path(),
+            Some(".note { color: red }"),
+            false,
+            Some(false),
+        )
+        .unwrap();
+        assert!(!dir.join("mathml.css").exists());
+    }
+
+    #[test]
+    fn head_injection_ignores_closing_head_text_in_script_and_style() {
+        let mut html = "<html><head><script>const x = '</head>';</script><style>/* </head> */</style></head><body></body></html>".to_owned();
+        inject_html_head(&mut html, "<meta data-test=\"injected\">");
+        assert!(html.contains("</style><meta data-test=\"injected\"></head><body>"));
+    }
+
+    #[test]
+    fn template_css_follows_template_styles() {
+        let mut html = "<html><head></head><body><style data-theme>body { color: black }</style></body></html>".to_owned();
+        inject_html_body_end(
+            &mut html,
+            "<style data-ypst-css>body { color: red }</style>",
+        );
+        assert!(html.contains("</style><style data-ypst-css>body { color: red }</style></body>"));
     }
 
     #[test]
@@ -1226,5 +1497,8 @@ mod tests {
         let parsed = parse_compile_options(&args).unwrap();
         assert_eq!(parsed.positional, ["note.typ", "out.pdf"]);
         assert_eq!(parsed.pass, ["--format", "pdf"]);
+        let parsed =
+            parse_compile_options(&["note.typ".into(), "--css=styles.css".into()]).unwrap();
+        assert_eq!(parsed.css, Some(PathBuf::from("styles.css")));
     }
 }

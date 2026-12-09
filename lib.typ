@@ -30,9 +30,6 @@
     } else { body }
 }
 
-/// Plain Typst shows a link; ypst downloads and renders literal HTTP(S) URLs.
-#let imagit(url, ..options) = link(url)
-
 #assert(
     sys.version >= version(0, 15, 0),
     message: "This theme requires Typst 0.15.0 or newer.",

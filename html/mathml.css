@@ -1,0 +1,115 @@
+/* MathML layout adapted from ~/epub.ts/app/typography/math/math.css. */
+@namespace m "http://www.w3.org/1998/Math/MathML";
+
+@font-face {
+  font-family: "New Computer Modern Math";
+  src: url("__YPST_MATH_FONT_URL__") format("opentype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@layer ypst-math-fonts {
+  @scope (m|math:not(m|annotation-xml *)) to (m|annotation, m|annotation-xml, :not(m|*)) {
+    :where(:scope, m|*) {
+      font-family: "New Computer Modern Math", math !important;
+      font-style: normal !important;
+      font-weight: normal !important;
+      font-synthesis: none !important;
+      font-variant-caps: normal !important;
+      text-transform: none !important;
+    }
+    m|mi:not([data-reader-math-variant]) { text-transform: math-auto !important; }
+    m|mo[data-reader-math-bold-operator] {
+      font-weight: bold !important;
+      font-synthesis: weight !important;
+    }
+  }
+}
+
+math {
+  font-size-adjust: none !important;
+  letter-spacing: normal !important;
+  word-spacing: normal !important;
+  text-indent: 0 !important;
+  break-inside: avoid !important;
+}
+
+/* TeX thin space (3mu) at the boundary of a named operator. */
+:where([data-reader-function-start]) { margin-inline-start: calc(1em / 6); }
+:where([data-reader-function-end]) { margin-inline-end: calc(1em / 6); }
+
+mtd[columnalign="left" i] {
+  text-align: left;
+  justify-items: left;
+}
+mtd[columnalign="right" i] {
+  text-align: right;
+  justify-items: right;
+}
+mtd[columnalign="center" i] {
+  text-align: center;
+  justify-items: center;
+}
+
+/* Aligned equations use operator spacing at the join between columns. */
+:where(mtable:is([columnspacing="0em"], [columnspacing="0px"], [columnspacing="0"]) > mtr) {
+  & > mtd:not(:first-child) { padding-inline-start: 0; }
+  & > mtd:not(:last-child) { padding-inline-end: 0; }
+}
+
+math:not([display="block" i]) {
+  display: inline math !important;
+}
+mfrac {
+  padding-inline: 0;
+  margin-inline: 0.1em;
+}
+
+/* Reserve clearance above the radicand, leaving an indexed root's degree alone. */
+:where(msqrt > *, mroot > :first-child) {
+  padding-block-start: 0.1em;
+}
+:where(mover[accent="true" i]:not(.dotted)) > mi:first-child {
+  font-feature-settings: "dtls";
+}
+
+math[display="block" i] mtable:not([displaystyle]) {
+  math-style: inherit;
+}
+math[display="block" i] {
+  display: block math !important;
+  inline-size: 100%;
+  box-sizing: border-box;
+  margin: var(--ypst-equation-gap, 0.75em) auto;
+  padding-block: 0.42em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+p.equation:has(> .label):has(> math[display="block" i]) {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.5em;
+  padding-block: calc(var(--ypst-equation-gap, 0.75em) / 2);
+  text-indent: 0 !important;
+  break-inside: avoid;
+}
+p.equation:has(> .label) > math[display="block" i] {
+  flex: 1 1 max-content;
+  order: 0;
+  margin-block: 0 !important;
+  min-inline-size: 0;
+}
+p.equation:has(> math[display="block" i]) > .label {
+  order: 1;
+  flex: none;
+  color: var(--md-muted, #73746e) !important;
+  font-variant-numeric: lining-nums tabular-nums;
+  position: static !important;
+  margin: 0 !important;
+  margin-inline-start: auto !important;
+  line-height: 1.2 !important;
+  white-space: nowrap;
+}

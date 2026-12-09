@@ -17,7 +17,7 @@ fn valid_svg(svg: &str) -> bool {
     }
 }
 
-pub fn optimize(html: &str) -> String {
+pub fn optimize(html: &str, has_theme: bool) -> String {
     if html.contains("data-equation-glyphs=\"\"") {
         return html.to_owned();
     }
@@ -39,7 +39,6 @@ pub fn optimize(html: &str) -> String {
     let mut symbols: HashMap<String, String> = HashMap::new();
     let mut pooled = Vec::new();
     let mut serial = 0usize;
-    let has_theme = html.contains("class=\"typst-document\"");
     let result = equation.replace_all(html, |eq: &Captures<'_>| {
         let svg = &eq[0];
         let is_typst_frame = svg.contains(" xmlns:h5=\"http://www.w3.org/1999/xhtml\"");
@@ -139,11 +138,11 @@ mod tests {
         let html = format!(
             "<body><span id=\"eqg0\"></span><div class=\"display-equation\">{svg}</div><div class=\"display-equation\">{svg}</div>{svg}</body>"
         );
-        let result = optimize(&html);
+        let result = optimize(&html, true);
         assert_eq!(result.matches("id=\"eqg1\"").count(), 1);
         assert_eq!(result.matches("href=\"#eqg1\"").count(), 2);
         assert!(result.contains(&svg));
-        assert_eq!(optimize(&result), result);
+        assert_eq!(optimize(&result, true), result);
     }
     #[test]
     fn leaves_invalid_or_external_definitions_untouched() {
@@ -151,7 +150,7 @@ mod tests {
         let html = format!(
             "<body><div class=\"display-equation\"><svg><defs><symbol id=\"{id}\"><path fill=\"url(#paint)\"/></symbol></defs></svg></div><div class=\"display-equation\"><svg><path></svg></div></body>"
         );
-        assert_eq!(optimize(&html), html);
+        assert_eq!(optimize(&html, false), html);
     }
 
     #[test]
@@ -162,7 +161,7 @@ mod tests {
             "M123 456".repeat(30)
         );
         let html = format!("<body><p>{svg}</p><div class=\"display-equation\">{svg}</div></body>");
-        let result = optimize(&html);
+        let result = optimize(&html, false);
         assert_eq!(result.matches("<symbol ").count(), 1);
         assert_eq!(result.matches("href=\"#eqg0\"").count(), 2);
         assert!(!result.contains("xmlns:h5"));

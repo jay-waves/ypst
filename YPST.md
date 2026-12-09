@@ -10,7 +10,7 @@ instructions belong in [README.md](README.md); shared terms belong in
 | --- | --- |
 | `src/` | Rust CLI, preprocessing, resources, and preview service |
 | `lib.typ` | Public template entry point and PDF/shared template behavior |
-| `html/` | HTML template, styles, browser scripts, highlighting theme, and web font |
+| `html/` | HTML template, styles, browser scripts, highlighting theme, and web fonts |
 | `fonts/` | Font assets, licenses, notices, and Georgia extraction helper |
 | `examples/` | Executable Typst examples and their image assets |
 | `tools/` | Packaging and focused verification scripts |
@@ -61,13 +61,14 @@ has no file identity; it cannot address lines in dependencies.
 
 ## Package synchronization
 
-The package stays at `0.1.0`. Before compilation, ypst compares the installed
-`.ypst-commit` with the executable's build commit and refreshes missing or
-different embedded resources while preserving installed fonts. The automatic
-refresh respects `--package-path` / `TYPST_PACKAGE_PATH`; `ypst install`
-uses the default local package directory. After rebuilding uncommitted template
-changes, run `ypst install` explicitly because the commit ID has not changed.
-Builds outside Git must supply the full source commit in `YPST_BUILD_COMMIT`.
+The package stays at `0.1.0`. When a source imports it, ypst compares the
+installed `.ypst-commit` with the executable's build commit and refreshes
+missing or different embedded resources while preserving installed fonts.
+Template-free sources skip package synchronization. Automatic refresh respects
+`--package-path` / `TYPST_PACKAGE_PATH`; `ypst install` uses the default local
+package directory. After rebuilding uncommitted template changes, run
+`ypst install` explicitly because the commit ID has not changed. Builds outside
+Git must supply the full source commit in `YPST_BUILD_COMMIT`.
 
 ## Template and rendering behavior
 
@@ -102,27 +103,37 @@ ypst compile note.typ --root . --site-root _site          # site output
 | Theme and interactions | Includes styles, footnotes, collapsible headings, and sidenotes | Same template behavior |
 | Equations and references | Renders equations, numbering, and references | Same template behavior; deduplicates SVG glyphs when this reduces file size |
 | Code blocks | Native Typst highlighting with adaptive HTML colors | Same template behavior |
-| Remote images via `imagit` | Displays a clickable URL | Downloads and renders direct calls with literal HTTP(S) URLs; download failures stop compilation |
 | CeTZ drawings | Requires an explicit `cetz-frame(...)` wrapper | Automatically adapts literal `@preview/cetz:…` imports |
-| Template updates | Uses the installed or directly imported template | Refreshes the local package when its recorded commit differs from the executable |
+| Template updates | Uses the installed or directly imported template | Refreshes the local package when the source imports it and its recorded commit differs from the executable |
 | Site resources | Arrange shared resources and output paths yourself | Packages pages with shared styles, scripts, a code font, and supported images |
 
-For remote images, import `imagit` from the template:
+Use native `image` for local files. ypst does not fetch remote image URLs.
 
-```typst
-#import "@local/ypst-template:0.1.0": imagit
-#imagit("https://example.com/image.png", width: 80%, alt: "Example")
-```
-
-Use native `image` for local files; `image(URL)` is not downloaded by ypst.
+The template's HTML show rules stay inside `#show: template`; they change
+equations, headings, figures, and layout semantics as well as markup. ypst reads
+the source syntax tree to recognize that macro (including renamed and module
+imports) and only then omits its generic heading wrapper and applies the
+template's SVG styling. Automatically applying the whole template to an
+unrelated Typst document would change its document behavior and require the
+package. The independent MathML and custom CSS resources do not require it.
 
 Site output writes `_site/note.typ/index.html`; deploy the entire `_site`
 directory. Links are preserved as written, so use paths relative to the output
 page. Images externalized by site mode do not apply native image set/show rules;
 set `width`, `height`, and `alt` directly on those calls.
 
-Standalone HTML embeds styles, scripts, and images; its code font loads from a
-CDN with local fallbacks. PDF remains available with `ypst compile note.typ note.pdf`.
+Pass `--css styles.css` to add a stylesheet in HTML, including documents that
+do not import the template. Its path is relative to the current directory.
+Standalone output embeds its contents; site output stores `custom.css` beside
+the other hashed shared resources. Relative `url(...)` references therefore
+resolve from the output HTML in standalone mode and from `custom.css` in site
+mode. Use absolute or self-contained URLs for a stylesheet shared by both
+modes. ypst adds MathML layout styles and folds headings in template-free HTML.
+Standalone MathML embeds the bundled New Computer Modern Math font; site output
+stores it in the hashed shared-assets directory.
+
+Standalone HTML embeds styles and scripts; its code font loads from a CDN with
+local fallbacks. PDF remains available with `ypst compile note.typ note.pdf`.
 
 ## Recommended packages
 
@@ -197,7 +208,10 @@ The stylesheet targets standalone HTML; editor preview support is best-effort. S
 
 Set `data-theme="dark"` on `<html>` or `<body>` for dark mode. Typst exports use `data-theme="auto"` and follow `prefers-color-scheme`, independently of the PDF theme.
 
-Fonts must be installed locally; unavailable fonts fall back to system fonts. The stylesheet does not load font files. Highlighting and math-rendering resources remain the host's responsibility.
+Fonts must be installed locally; unavailable fonts fall back to system fonts.
+The stylesheet does not load font files. Generated ypst HTML adds its MathML
+stylesheet and bundled math font when it finds MathML; standalone pages embed
+the font and site pages use a content-addressed shared copy.
 
 ### Editor previews
 

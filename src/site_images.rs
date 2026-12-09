@@ -59,13 +59,7 @@ impl SiteImages {
         Ok(())
     }
 
-    pub fn rewrite(
-        &self,
-        source: &str,
-        input: &Path,
-        root: &Path,
-        downloads: Option<&Path>,
-    ) -> Result<String, String> {
+    pub fn rewrite(&self, source: &str, input: &Path, root: &Path) -> Result<String, String> {
         let parsed = Source::detached(source);
         let linked = LinkedNode::new(parsed.root());
         let mut edits = Vec::new();
@@ -74,7 +68,6 @@ impl SiteImages {
             source: &str,
             input: &Path,
             root: &Path,
-            downloads: Option<&Path>,
             config: &SiteImages,
             edits: &mut Vec<(std::ops::Range<usize>, String)>,
         ) -> Result<(), String> {
@@ -142,11 +135,6 @@ impl SiteImages {
                                 shared
                                     .join("images")
                                     .join(format!("{:x}.{extension}", Sha256::digest(&bytes)))
-                            } else if downloads.is_some() && path.parent() == downloads {
-                                // The download filename is derived from its URL.
-                                shared
-                                    .join("preview-images/remote")
-                                    .join(path.file_name().unwrap())
                             } else {
                                 shared.join("preview-images/local").join(format!(
                                     "{:x}.{extension}",
@@ -184,11 +172,11 @@ impl SiteImages {
                 }
             }
             for child in node.children() {
-                visit(&child, source, input, root, downloads, config, edits)?;
+                visit(&child, source, input, root, config, edits)?;
             }
             Ok(())
         }
-        visit(&linked, source, input, root, downloads, self, &mut edits)?;
+        visit(&linked, source, input, root, self, &mut edits)?;
         let mut output = source.to_owned();
         for (range, text) in edits.into_iter().rev() {
             output.replace_range(range, &text);
@@ -211,7 +199,7 @@ mod tests {
         let site = SiteImages::new(root.join("site"), root.join("site/note.typ"), false);
         let source = "#image(\"../pic.svg\", width: 75%, alt: \"Example\")\n#image(\"/pic.svg\")\n#image(path)\n#image(\"../pic.svg\", fit: \"contain\")\n";
         let result = site
-            .rewrite(source, &root.join("nested/note.typ"), &root, None)
+            .rewrite(source, &root.join("nested/note.typ"), &root)
             .unwrap();
         assert!(
             Source::detached(result.clone())
@@ -245,7 +233,7 @@ mod tests {
         let stage = || SiteImages::new(site.clone(), site.join("note.typ"), true);
         let rewrite = |staged: &SiteImages| {
             staged
-                .rewrite("#image(\"figure.svg\")", &input, &root, None)
+                .rewrite("#image(\"figure.svg\")", &input, &root)
                 .unwrap()
         };
 
@@ -296,14 +284,9 @@ mod tests {
         fs::write(base.join("outside.svg"), "<svg/>").unwrap();
         let site = SiteImages::new(root.join("site"), root.join("site/note.typ"), false);
         assert!(
-            site.rewrite(
-                "#image(\"../outside.svg\")",
-                &root.join("note.typ"),
-                &root,
-                None
-            )
-            .unwrap_err()
-            .contains("outside --root")
+            site.rewrite("#image(\"../outside.svg\")", &root.join("note.typ"), &root)
+                .unwrap_err()
+                .contains("outside --root")
         );
     }
 }

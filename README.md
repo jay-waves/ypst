@@ -25,7 +25,9 @@ processes. The default install directory is `~/.local/bin` on Linux or
 `%LOCALAPPDATA%/Programs/ypst` on Windows. Override it with `INSTALL_DIR`
 (`$env:INSTALL_DIR` in PowerShell). On Linux, open a new terminal after installing.
 
-The template is installed with ypst. Fonts are a separate download.
+The template is installed with ypst and synchronized when a source imports it;
+template-free Typst files need no package installation. Fonts are a separate
+download.
 
 ## Write and compile
 
@@ -48,9 +50,21 @@ A statement with a note.#footnote[Supporting details.]
 
 ```sh
 ypst compile note.typ note.html --root .
+ypst compile note.typ note.html --css styles.css
 ypst compile note.typ note.pdf
 ypst compile note.typ --root . --site-root _site
 ```
+
+`--css` adds the named stylesheet after ypst's MathML fallback styles, so it
+also works when the Typst source does not use `ypst-template`. The path is
+relative to the current directory. Standalone HTML embeds the CSS; site output
+stores it as `custom.css` in the page's hashed shared-assets directory. CSS
+`url(...)` references resolve from the HTML page in standalone mode and from
+that shared CSS file in site mode. Use absolute or self-contained asset URLs if
+the same stylesheet must work in both modes. HTML without the template also
+gets collapsible heading sections. When MathML is present, standalone HTML
+embeds the bundled New Computer Modern Math font; site output shares it in the
+hashed asset directory.
 
 Site output writes `_site/note.typ/index.html`; deploy the entire `_site`
 directory. Write links relative to the output page. Pass native compiler options
@@ -67,18 +81,11 @@ PDF defaults to light A4 portrait in one column. To change the layout, replace
 
 ## Images and drawings
 
-Use native `image` for local images. For remote images:
-
-```typst
-#import "@local/ypst-template:0.1.0": imagit
-#imagit("https://example.com/image.png", width: 80%, alt: "Example")
-```
-
-ypst downloads direct `imagit` calls with literal HTTP(S) URLs; failures stop
-compilation. It automatically adapts literal CeTZ package imports for HTML,
-including local dependencies. Dynamic imports and imports inside registry
-packages are not rewritten. In site mode, set image `width`, `height`, and
-`alt` directly; externalized images do not apply native image set/show rules.
+Use native `image` for local images. ypst automatically adapts literal CeTZ
+package imports for HTML, including local dependencies. Dynamic imports and
+imports inside registry packages are not rewritten. In site mode, set image
+`width`, `height`, and `alt` directly; externalized images do not apply native
+image set/show rules.
 
 ## Preview and fragments
 
@@ -104,8 +111,10 @@ line fragments are available only in HTML. Use a named fragment to jump to a lab
 
 Download `ypst-fonts.tar.xz` from the latest release and pass its extracted
 directory with `--font-path` when compiling. For HTML, install the prose fonts
-on the device viewing the page. Standalone HTML loads the code font from a CDN.
-Site output includes it.
+on the device viewing the page. Standalone HTML loads the code font from a CDN;
+site output includes it. Pages containing MathML use the bundled New Computer
+Modern Math font; standalone pages embed it and site output includes it in the
+hashed shared-assets directory.
 
 Georgia is supplied as its original installer and EULA. From the extracted
 font archive, extract it with:
@@ -138,8 +147,8 @@ Alternatively, copy the archive contents into the local package directory:
 Place `typst.toml` directly inside `0.1.0/`. The first compilation may need
 internet access to fetch template dependencies.
 
-With native Typst, `imagit` shows a URL and CeTZ HTML output needs
-`cetz-frame(...)`. Use ypst for site output and source-line navigation.
+With native Typst, CeTZ HTML output needs `cetz-frame(...)`. Use ypst for site
+output and source-line navigation.
 
 ## GitHub Actions
 

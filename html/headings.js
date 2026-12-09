@@ -1,6 +1,7 @@
 (() => {
-    const root = document.querySelector('.typst-document');
+    const root = document.querySelector('.typst-document') || document.body;
     if (!root) return;
+    root.classList.add('typst-document');
 
     const storageKey = `typst-collapsed-headings:${location.pathname}`;
     let saved = new Set();

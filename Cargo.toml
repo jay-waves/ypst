@@ -10,9 +10,9 @@ name = "ypst"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.23.1"
 regex = "1"
 dunce = "1"
-ureq = "3.4.2"
 typst-syntax = "0.15.1"
 serde_json = "1"
 mime_guess = "2"

@@ -16,7 +16,7 @@ Use these terms consistently in documentation, comments, and interfaces.
 | fragment | The URL portion after `#`, naming a navigation target. `--fragment` accepts a target with or without `#`. |
 | `L<number>` / `L#` | The source-line fragment convention, such as `L42`; entry-file-only, with nearest-anchor fallback. |
 | named fragment | A target such as `section`, independent of the source-line convention. |
-| standalone HTML | A single HTML output with embedded styles, scripts, and images; its code font may load from a CDN. |
+| standalone HTML | An HTML page with embedded styles and scripts; local images may be sibling assets, and fonts may load from embedded data or a CDN. |
 | site output / `--site-root` | HTML pages packaged under an output directory with shared assets. |
 | standalone template | Template archives usable with native Typst and without the ypst executable. |
 | local package | Typst's `@local/ypst-template:0.1.0` installation. |
