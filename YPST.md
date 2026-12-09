@@ -292,6 +292,7 @@ in `typst.toml` describes the checkout, not the archive file list.
 
 ```sh
 ypst serve note.typ --root .
+ypst serve note.typ --default-css
 ypst serve --site-root _site --port 8765
 ypst stop
 ```
@@ -301,6 +302,8 @@ and prints only its preview URL to stdout on success. Compiler errors go to
 stderr, with short diagnostics mapped to the original source. It starts or
 reuses the native service on `127.0.0.1:8765`, which either ypst or cmrak can
 stop. A service hosting another directory on the same port is not reused.
+Pass `--default-css` to apply ypst's bundled theme when the source does not use
+the template; the flag is forwarded to the preview compilation.
 
 Preview builds for the same project share a lock because they share image
 files. Externalized images under `_shared/typst/preview-images` are keyed by

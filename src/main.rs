@@ -482,7 +482,7 @@ fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
     Ok(result)
 }
 
-const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRAGMENT]
+const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRAGMENT] [--default-css]
        ypst serve [--site-root DIR] [--port PORT]
 
   ypst serve note.typ --root . --fragment L42
@@ -491,6 +491,8 @@ const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRA
     Rerun after edits to reload open pages. --fragment selects a source line
     (L42) or a named anchor. --root defaults to the working directory.
     This mode rejects --site-root.
+    --default-css applies ypst's built-in theme when INPUT does not use the
+    template.
 
   ypst serve --site-root _site --port 8766
     Serve existing files over HTTP on 127.0.0.1. The server stays in the
@@ -509,10 +511,12 @@ fn run() -> Result<i32, String> {
         Some("preview") => return Err("unknown command preview; use serve".into()),
         Some("serve")
             if args.get(1).is_some_and(|arg| !arg.starts_with('-'))
-                || args
-                    .iter()
-                    .skip(1)
-                    .any(|arg| arg == "--root" || arg.starts_with("--root=")) =>
+                || args.iter().skip(1).any(|arg| {
+                    arg == "--root"
+                        || arg.starts_with("--root=")
+                        || arg == "--default-css"
+                        || arg.starts_with("--default-css=")
+                }) =>
         {
             site_preview::compile(args[1..].to_vec())?;
             return Ok(0);

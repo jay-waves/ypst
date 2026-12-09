@@ -374,9 +374,14 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
     let mut input = None;
     let mut fragment = None;
     let mut root = PathBuf::from(".");
+    let mut default_css = false;
     let mut i = 0;
     while i < values.len() {
         match values[i].as_str() {
+            "--default-css" => default_css = true,
+            value if value.starts_with("--default-css=") => {
+                return Err("--default-css does not accept a value".into());
+            }
             "--fragment" => {
                 i += 1;
                 fragment = Some(values.get(i).ok_or("--fragment requires a value")?.clone());
@@ -413,11 +418,16 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
         .open(locks.join(format!("typ-{project}.lock")))
         .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
-    let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+    let mut compiler = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    compiler
         .arg("__compile_preview")
         .arg(&input)
         .arg("--site-root")
-        .arg(&site)
+        .arg(&site);
+    if default_css {
+        compiler.arg("--default-css");
+    }
+    let status = compiler
         .args(["--", "--root"])
         .arg(&root)
         .stdout(Stdio::inherit())

@@ -88,6 +88,7 @@ image set/show rules.
 ```sh
 ypst serve note.typ --fragment L42
 ypst serve note.typ --fragment section
+ypst serve note.typ --default-css
 ypst serve --site-root _site --port 8765
 ypst stop
 ```
@@ -95,6 +96,8 @@ ypst stop
 `serve INPUT` compiles and prints a URL on `127.0.0.1:8765`. Open that URL and
 rerun the command after edits to refresh the preview. The server is shared with
 cmrak. After upgrading, run `ypst stop` if an older server is still running.
+Pass `--default-css` to apply ypst's built-in theme when the source does not
+use the template.
 
 For existing HTML, open the URL printed by `serve --site-root`. The server runs
 until Ctrl+C. After updating the files, rerun the command with the same directory
