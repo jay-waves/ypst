@@ -131,6 +131,9 @@ them with the hashed shared assets. The flag has no effect when the template
 already provides its theme. ypst adds MathML layout styles and folds headings
 in template-free HTML. Standalone MathML embeds the bundled New Computer Modern
 Math font; site output stores it in the hashed shared-assets directory.
+HTML postprocessing marks plain round and square MathML delimiters with
+`data-ypst-fence` so `html/mathml.css` can trim excess space around stretchy
+glyphs without changing vertical bars or operators with explicit attributes.
 
 Standalone HTML embeds styles and scripts; its code font loads from a CDN with
 local fallbacks. PDF remains available with `ypst compile note.typ note.pdf`.

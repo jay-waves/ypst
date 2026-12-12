@@ -89,6 +89,6 @@
         html.script(src: assets + "theme.js")
     } else {
         html.script("document.title = " + repr(title) + ";\n" +
-            "(() => {\n" + read("links.js") + "\n" + read("footnotes.js") + "\n" + read("headings.js") + "\n" + read("line_navigation.js") + "\n})();")
+            "(() => {\n" + read("links.js") + "\n" + read("footnotes.js") + "\n" + read("table-wrap.js") + "\n" + read("headings.js") + "\n" + read("line_navigation.js") + "\n})();")
     }
 }

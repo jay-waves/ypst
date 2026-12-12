@@ -43,6 +43,7 @@ const PACKAGE_FILES: &[(&str, &str)] = &[
     ("html/headings.css", HEADINGS),
     ("html/links.js", include_str!("../html/links.js")),
     ("html/footnotes.js", include_str!("../html/footnotes.js")),
+    ("html/table-wrap.js", include_str!("../html/table-wrap.js")),
     ("html/headings.js", include_str!("../html/headings.js")),
     (
         "html/line_navigation.js",
@@ -252,9 +253,10 @@ fn shared_assets(
     let font_name = math_font_name();
     let mathml_css = MATHML_CSS.replace("__YPST_MATH_FONT_URL__", &font_name);
     let js = format!(
-        "(() => {{\n{}\n{}\n{}\n{}\n}})();\n",
+        "(() => {{\n{}\n{}\n{}\n{}\n{}\n}})();\n",
         include_str!("../html/links.js"),
         include_str!("../html/footnotes.js"),
+        include_str!("../html/table-wrap.js"),
         include_str!("../html/headings.js"),
         include_str!("../html/line_navigation.js")
     );
@@ -946,6 +948,7 @@ fn finish_html(
     let has_mathml = output.contains("<math");
     let mut resources = Vec::new();
     if has_mathml {
+        output = mark_math_fences(&output);
         if let Some(url) = mathml_css_url {
             resources.push(format!(
                 "<link rel=\"stylesheet\" data-ypst-mathml href=\"{}\">",
@@ -962,7 +965,9 @@ fn finish_html(
     }
     if !uses_template_show {
         resources.push(format!(
-            "<script data-ypst-heading-hooks>\ndocument.addEventListener('DOMContentLoaded', () => {{\n{}\n}});\n</script>",
+            "<script data-ypst-heading-hooks>\ndocument.addEventListener('DOMContentLoaded', () => {{\n{}\n{}\n{}\n}});\n</script>",
+            include_str!("../html/links.js"),
+            include_str!("../html/table-wrap.js"),
             include_str!("../html/headings.js")
         ));
     }
@@ -1054,12 +1059,48 @@ fn html_tokens() -> &'static Regex {
             | <template{attrs}> .*? </template\s*>
             | <noscript{attrs}> .*? </noscript\s*>
             | <title{attrs}> (?P<title>.*?) </title\s*>
+            | (?P<math_end></math\s*>)
             | <(?:html|head|meta|base|link){attrs}>
             | (?P<end></(?:head|body|html)\s*>|<[a-z][a-z0-9:-]*{attrs}>)",
         ))
         .unwrap()
     });
     &TAGS
+}
+
+// CSS cannot select operators by glyph. Mark only Typst's plain delimiters,
+// preserving explicit spacing and stretch attributes on customized operators.
+fn mark_math_fences(html: &str) -> String {
+    let mut output = String::with_capacity(html.len());
+    let mut cursor = 0;
+    let mut in_math = false;
+    for token in html_tokens().captures_iter(html) {
+        if token.name("math_end").is_some() {
+            in_math = false;
+        }
+        let Some(tag) = token.name("end") else {
+            continue;
+        };
+        match tag.as_str() {
+            tag if tag == "<math>" || tag.starts_with("<math ") => in_math = true,
+            "<mo>" if in_math => {
+                let tail = &html[tag.end()..];
+                let kind = if tail.starts_with("(</mo>") || tail.starts_with(")</mo>") {
+                    "round"
+                } else if tail.starts_with("[</mo>") || tail.starts_with("]</mo>") {
+                    "square"
+                } else {
+                    continue;
+                };
+                output.push_str(&html[cursor..tag.start()]);
+                output.push_str(&format!("<mo data-ypst-fence=\"{kind}\">"));
+                cursor = tag.end();
+            }
+            _ => {}
+        }
+    }
+    output.push_str(&html[cursor..]);
+    output
 }
 
 fn finish_html_head(html: &mut String, fallback_title: &str) {
@@ -1129,6 +1170,15 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_plain_math_fences_are_marked() {
+        let html = r#"<script>"<math><mo>(</mo></math>"</script><math><mo>(</mo><mo>|</mo><mo lspace="0em">)</mo></math><math display="block"><mo>]</mo></math><mo>(</mo>"#;
+        assert_eq!(
+            mark_math_fences(html),
+            r#"<script>"<math><mo>(</mo></math>"</script><math><mo data-ypst-fence="round">(</mo><mo>|</mo><mo lspace="0em">)</mo></math><math display="block"><mo data-ypst-fence="square">]</mo></math><mo>(</mo>"#
+        );
+    }
 
     #[test]
     fn output_cannot_alias_source_and_unchanged_entries_need_no_copy() {

@@ -21,6 +21,7 @@ FILES = {
         "html/headings.css",
         "html/links.js",
         "html/footnotes.js",
+        "html/table-wrap.js",
         "html/headings.js",
         "html/line_navigation.js",
     )

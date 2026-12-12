@@ -19,7 +19,12 @@
       font-variant-caps: normal !important;
       text-transform: none !important;
     }
-    m|mi:not([data-reader-math-variant]) { text-transform: math-auto !important; }
+    /* Keep prose in the document face and upright identifiers upright. */
+    m|mtext {
+      font-family: var(--md-font, serif) !important;
+      font-size: 0.95em;
+    }
+    m|mi:not([mathvariant], [data-reader-math-variant]) { text-transform: math-auto !important; }
     m|mo[data-reader-math-bold-operator] {
       font-weight: bold !important;
       font-synthesis: weight !important;
@@ -32,7 +37,16 @@ math {
   letter-spacing: normal !important;
   word-spacing: normal !important;
   text-indent: 0 !important;
+  font-variant-numeric: normal;
   break-inside: avoid !important;
+}
+
+/* New CM reserves the widest stretchy variant even for short fences.
+   Keep more clearance around tall contents and leave bars untouched. */
+m|mo[data-ypst-fence="round"] { margin-inline: -0.14em; }
+m|mo[data-ypst-fence="square"] { margin-inline: -0.09em; }
+m|mrow:has(> :is(m|mtable, m|mfrac, m|munderover)) > m|mo[data-ypst-fence] {
+  margin-inline: -0.05em;
 }
 
 /* TeX thin space (3mu) at the boundary of a named operator. */
@@ -60,18 +74,40 @@ mtd[columnalign="center" i] {
 
 math:not([display="block" i]) {
   display: inline math !important;
+  vertical-align: baseline;
 }
 mfrac {
   padding-inline: 0;
-  margin-inline: 0.1em;
+  margin-inline: calc(1em / 12);
 }
 
-/* Reserve clearance above the radicand, leaving an indexed root's degree alone. */
-:where(msqrt > *, mroot > :first-child) {
-  padding-block-start: 0.1em;
+/* Compact radicals need extra clearance over digits in New CM.
+   Leave the degree and the font's display-style gap alone. */
+:where(math:not([display="block" i]), mfrac, mtd, msub, msup, msubsup) {
+  & msqrt > *, & mroot > :first-child {
+    padding-block-start: 0.1em;
+  }
 }
+
+
 :where(mover[accent="true" i]:not(.dotted)) > mi:first-child {
   font-feature-settings: "dtls";
+}
+
+/* Keep conditions distinct from values, including negative branches. */
+m|mtable.cases > m|mtr > m|mtd + m|mtd {
+  padding-inline-start: 0.6em;
+}
+m|mtable.cases > m|mtr > m|mtd:last-child {
+  padding-inline-end: 0;
+}
+
+/* Trim only the outside edges of bracketed matrices. */
+m|mrow > m|mo[data-ypst-fence] + m|mtable:where(:not([class])) > m|mtr > m|mtd:first-child {
+  padding-inline-start: 0.2em;
+}
+m|mrow > m|mo[data-ypst-fence] + m|mtable:where(:not([class])) > m|mtr > m|mtd:last-child {
+  padding-inline-end: 0.2em;
 }
 
 math[display="block" i] mtable:not([displaystyle]) {
@@ -82,9 +118,23 @@ math[display="block" i] {
   inline-size: 100%;
   box-sizing: border-box;
   margin: var(--ypst-equation-gap, 0.75em) auto;
-  padding-block: 0.42em;
+  padding-block: 0.25em;
+  padding-inline: 0.15em;
   overflow-x: auto;
+  scrollbar-width: thin;
   overflow-y: hidden;
+}
+
+@media (min-width: 40em) {
+  math[display="block" i] { font-size: 1.05em; }
+}
+
+/* Keep successive displays closer together than separate paragraphs. */
+math[display="block" i]:has(+ math[display="block" i]) {
+  margin-block-end: 0;
+}
+math[display="block" i] + math[display="block" i] {
+  margin-block-start: calc(var(--ypst-equation-gap, 0.75em) / 2);
 }
 
 p.equation:has(> .label):has(> math[display="block" i]) {
