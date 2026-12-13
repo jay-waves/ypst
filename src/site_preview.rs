@@ -245,9 +245,8 @@ fn service_version(address: SocketAddr, root: &Path, site: bool) -> Option<Strin
 
 fn ensure_server(root: &Path) -> Result<(), String> {
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    match service_version(ADDRESS, root, false).as_deref() {
-        Some(SERVICE) => return Ok(()),
-        _ => {}
+    if let Some(SERVICE) = service_version(ADDRESS, root, false).as_deref() {
+        return Ok(());
     }
     if TcpStream::connect_timeout(&ADDRESS, Duration::from_millis(200)).is_err() {
         #[cfg(not(windows))]
