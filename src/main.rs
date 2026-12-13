@@ -488,8 +488,8 @@ const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRA
        ypst serve [--site-root DIR] [--port PORT]
 
   ypst serve note.typ --root . --fragment L42
-    Compile once into the managed preview directory, start or reuse the shared
-    background server at 127.0.0.1:8765, print the page URL to stdout, then exit.
+    Compile once into the managed preview directory, start or reuse the ypst
+    background server at 127.0.0.1:8766, print the page URL to stdout, then exit.
     Rerun after edits to reload open pages. --fragment selects a source line
     (L42) or a named anchor. --root defaults to the working directory.
     This mode rejects --site-root.
@@ -501,10 +501,10 @@ const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRA
     foreground until Ctrl+C. After updating the site, rerun this command with
     the same directory and port to reload open pages once and exit.
     The startup URL and directory go to stderr. A reload prints the URL to stdout.
-    Defaults are the working directory and port 8765.
+    Defaults are the working directory and port 8766.
 
 Both modes take arguments and files, with no stdin input.
-Diagnostics go to stderr. Use ypst stop for the shared background server.
+Diagnostics go to stderr. Use ypst stop for the background preview server.
 "#;
 
 fn run() -> Result<i32, String> {
@@ -573,7 +573,7 @@ Repository and documentation: https://github.com/jay-waves/ypst
         }
         Some("serve") | Some("__site_preview_server") => {
             let mut dir = PathBuf::from(".");
-            let mut port = 8765;
+            let mut port = 8766;
             if args[0] == "__site_preview_server" && args.len() == 3 {
                 dir = args[1].clone().into();
                 port = args[2].parse::<u16>().map_err(|e| e.to_string())?;

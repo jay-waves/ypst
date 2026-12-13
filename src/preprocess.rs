@@ -9,6 +9,20 @@ use typst_syntax::{
     ast::{self, AstNode},
 };
 
+const HTML_LAYOUT_ADAPTER: &str = r#"#show grid.cell: it => context { if target() == "html" { it.body } else { it } }
+#show grid: it => context { if target() == "html" { it.children.map(html.div).join() } else { it } }
+#show h: it => context { if target() == "html" { "\u{2002}" } else { it } }
+#show align: it => context {
+  if target() != "html" { return it }
+  let horizontal = it.alignment.x
+  let css-align = if horizontal == center { "center" } else if horizontal == right { "right" } else if horizontal == end { "end" } else if horizontal == start { "start" } else { "left" }
+  html.div(style: "text-align: " + css-align, it.body)
+}
+#show pad: it => context { if target() == "html" { it.body } else { it } }
+#show stack: it => context { if target() == "html" { it.children.map(html.div).join() } else { it } }
+#show place: it => context { if target() == "html" { it.body } else { it } }
+"#;
+
 /// Sibling copies preserve caller-relative paths without editing original files.
 #[derive(Default)]
 pub struct Prepared {
@@ -90,6 +104,9 @@ impl Prepared {
         } else {
             Vec::new()
         };
+        if html && self.active.len() == 1 {
+            edits.push((0..0, HTML_LAYOUT_ADAPTER.into()));
+        }
         for (range, name, bare) in references {
             if name.starts_with('@') {
                 if html && name.starts_with("@preview/cetz:") {
@@ -534,6 +551,69 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn html_grid_keeps_cetz_drawings_with_or_without_template() {
+        if std::process::Command::new("typst")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let root = fs::canonicalize(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let dir = tempfile::tempdir_in(&root).unwrap();
+        let entry = dir.path().join("grid.typ");
+        for (name, template) in [("standalone", false), ("template", true)] {
+            let prefix = if template {
+                "#import \"/lib.typ\": template\n#show: template\n"
+            } else {
+                ""
+            };
+            fs::write(
+                &entry,
+                format!(
+                    "{prefix}#import \"@preview/cetz:0.5.2\" as cetz\n#grid(columns: 3, [aaa], cetz.canvas({{ import cetz.draw: *; line((0, 0), (1, 1), stroke: red) }}), cetz.canvas({{ import cetz.draw: *; line((0, 0), (1, 1), stroke: blue) }}))\n#align(center)[aligned]\n#pad(4pt)[padded]\n#stack(dir: ttb, [first], [second])\n#place(top)[placed]\nA#h(1em)B\n"
+                ),
+            )
+            .unwrap();
+            let prepared = Prepared::new(&entry, &root, true).unwrap();
+            assert!(prepared.text.starts_with(HTML_LAYOUT_ADAPTER));
+            let compiled = dir.path().join(format!("prepared-{name}.typ"));
+            fs::write(&compiled, &prepared.text).unwrap();
+            let output = dir.path().join(format!("out-{name}.html"));
+            let result = std::process::Command::new("typst")
+                .args(["compile", "--features", "html", "--root"])
+                .arg(&root)
+                .arg(&compiled)
+                .arg(&output)
+                .output()
+                .unwrap();
+            let diagnostics = String::from_utf8_lossy(&result.stderr);
+            assert!(result.status.success(), "{name}: {diagnostics}");
+            assert!(
+                !diagnostics.contains("grid was ignored"),
+                "{name}: {diagnostics}"
+            );
+            let document = fs::read_to_string(output).unwrap();
+            assert!(
+                document.contains("stroke=\"#ff4136\""),
+                "{name}: {document}"
+            );
+            assert!(
+                document.contains("stroke=\"#0074d9\""),
+                "{name}: {document}"
+            );
+            assert!(
+                document.contains("text-align: center"),
+                "{name}: {document}"
+            );
+            for text in ["aligned", "padded", "first", "second", "placed", "A", "B"] {
+                assert!(document.contains(text), "{name}: missing {text}");
+            }
+        }
+    }
+
     #[test]
     fn preserves_native_raw_and_relative_assets_in_local_files() {
         let dir = tempfile::tempdir().unwrap();
@@ -552,7 +632,7 @@ mod tests {
         let prepared = Prepared::new(&root.join("main.typ"), &root, true).unwrap();
         assert!(prepared.files.is_empty());
         assert_eq!(
-            prepared.text,
+            prepared.text.strip_prefix(HTML_LAYOUT_ADAPTER).unwrap(),
             fs::read_to_string(root.join("main.typ")).unwrap()
         );
         assert!(

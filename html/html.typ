@@ -44,34 +44,6 @@
         it
     }
 
-    // Typst's HTML exporter does not translate PDF layout rules. Keep the
-    // semantic elements and let the browser styles arrange them.
-    // Preserve text gaps in HTML; framed SVGs still need native spacing.
-    show h: it => context {
-        if target() == "html" { "\u{2002}" } else { it }
-    }
-    show align: it => context {
-        if target() != "html" { return it }
-        let horizontal = it.alignment.x
-        let css-align = if horizontal == center {
-            "center"
-        } else if horizontal == right {
-            "right"
-        } else if horizontal == end {
-            "end"
-        } else if horizontal == start {
-            "start"
-        } else {
-            "left"
-        }
-        html.div(style: "text-align: " + css-align, it.body)
-    }
-    // Pad is also discarded by the exporter, including nested theorem text.
-    show pad: it => context { if target() == "html" { it.body } else { it } }
-    show grid.cell: it => context { if target() == "html" { it.body } else { it } }
-    show grid: it => context { if target() == "html" { it.children.map(html.div).join() } else { it } }
-    show stack: it => context { if target() == "html" { it.children.map(html.div).join() } else { it } }
-    show place: it => context { if target() == "html" { it.body } else { it } }
     // During bundle document rendering the contextual target is HTML, so the
     // wrapper marks bundle mode with a private compiler input.
     let bundled = sys.inputs.at("ypst-template-bundle", default: "false") == "true"

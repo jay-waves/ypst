@@ -81,7 +81,9 @@ Use native `image` for local images. ypst automatically adapts literal CeTZ
 package imports for HTML, including local dependencies. Dynamic imports and
 imports inside registry packages are not rewritten. In site mode, set image
 `width`, `height`, and `alt` directly; externalized images do not apply native
-image set/show rules.
+image set/show rules. ypst preserves content inside Typst layout containers in
+HTML, but some PDF layout details such as grid columns, stack spacing, padding,
+and placement become simple browser containers.
 
 ## Preview and fragments
 
@@ -89,13 +91,13 @@ image set/show rules.
 ypst serve note.typ --fragment L42
 ypst serve note.typ --fragment section
 ypst serve note.typ --default-css
-ypst serve --site-root _site --port 8765
+ypst serve --site-root _site --port 8766
 ypst stop
 ```
 
-`serve INPUT` compiles and prints a URL on `127.0.0.1:8765`. Open that URL and
-rerun the command after edits to refresh the preview. The server is shared with
-cmrak. After upgrading, run `ypst stop` if an older server is still running.
+`serve INPUT` compiles and prints a URL on `127.0.0.1:8766`. Open that URL and
+rerun the command after edits to refresh the preview. ypst uses its own preview
+server, separate from cmrak.
 Pass `--default-css` to apply ypst's built-in theme when the source does not
 use the template.
 

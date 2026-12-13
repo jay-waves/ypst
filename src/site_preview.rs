@@ -13,8 +13,8 @@ use std::{
 };
 use tiny_http::{Header, Method, Request, Response, Server};
 
-const ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8765));
-const SERVICE: &str = "cmrak-preview-v3";
+const ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8766));
+const SERVICE: &str = "ypst-preview-v1";
 const WORKER: &str = include_str!("../html/preview-worker.js");
 const RELOAD: &str = r#"<script data-comrak-preview>
 (() => {
@@ -92,7 +92,7 @@ const RELOAD: &str = r#"<script data-comrak-preview>
 </script>"#;
 
 fn shared_root() -> PathBuf {
-    std::env::temp_dir().join("cmrak-preview")
+    std::env::temp_dir().join("ypst-preview")
 }
 
 fn hash(value: &[u8]) -> String {
@@ -247,12 +247,6 @@ fn ensure_server(root: &Path) -> Result<(), String> {
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
     match service_version(ADDRESS, root, false).as_deref() {
         Some(SERVICE) => return Ok(()),
-        Some("cmrak-preview-v2") => {
-            return Err(
-                "run ypst stop once to restart the previous preview server, then rerun serve"
-                    .into(),
-            );
-        }
         _ => {}
     }
     if TcpStream::connect_timeout(&ADDRESS, Duration::from_millis(200)).is_err() {
@@ -263,7 +257,7 @@ fn ensure_server(root: &Path) -> Result<(), String> {
             child
                 .arg("__site_preview_server")
                 .arg(root)
-                .arg("8765")
+                .arg("8766")
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
@@ -325,7 +319,7 @@ fn spawn_windows_server(root: &Path) -> Result<(), String> {
         exe.as_os_str(),
         std::ffi::OsStr::new("__site_preview_server"),
         root.as_os_str(),
-        std::ffi::OsStr::new("8765"),
+        std::ffi::OsStr::new("8766"),
     ] {
         if !command.is_empty() {
             command.push(b' ' as u16);
@@ -450,7 +444,7 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
 pub fn stop() -> Result<(), String> {
     if !matches!(
         service_version(ADDRESS, &shared_root(), false).as_deref(),
-        Some(SERVICE | "cmrak-preview-v2")
+        Some(SERVICE)
     ) {
         return Err(format!("preview service is not running on {ADDRESS}"));
     }

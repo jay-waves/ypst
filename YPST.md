@@ -45,6 +45,12 @@ caller-relative paths; original files are not modified. Source directories must
 be writable. Registry packages and dynamic paths are not recursively rewritten,
 except for literal CeTZ imports, which receive an HTML adapter.
 
+For all HTML compilations, preprocessing adds one layout adapter for `grid`,
+`align`, `pad`, `stack`, `place`, and horizontal spacing. It keeps their content
+in HTML and uses simple divs where Typst layout has no HTML equivalent. Grid
+columns, stack direction/spacing, padding, and placement are not preserved.
+The template does not define a separate layout adapter.
+
 HTML line anchors are generated from the entry file's original syntax tree.
 Top-level headings and paragraph starts receive sparse `L<number>` IDs; blank
 paragraph breaks reset the paragraph-start state. Reusable content blocks,
@@ -296,15 +302,16 @@ in `typst.toml` describes the checkout, not the archive file list.
 ```sh
 ypst serve note.typ --root .
 ypst serve note.typ --default-css
-ypst serve --site-root _site --port 8765
+ypst serve --site-root _site --port 8766
 ypst stop
 ```
 
-`serve INPUT` compiles once into `<system temp>/cmrak-preview/<project>/typ`
+`serve INPUT` compiles once into `<system temp>/ypst-preview/<project>/typ`
 and prints only its preview URL to stdout on success. Compiler errors go to
 stderr, with short diagnostics mapped to the original source. It starts or
-reuses the native service on `127.0.0.1:8765`, which either ypst or cmrak can
-stop. A service hosting another directory on the same port is not reused.
+reuses the ypst service on `127.0.0.1:8766`. The ypst service has a separate
+port and managed directory from cmrak. A service hosting another directory on
+the same port is not reused.
 Pass `--default-css` to apply ypst's bundled theme when the source does not use
 the template; the flag is forwarded to the preview compilation.
 
