@@ -1,0 +1,14 @@
+ypst-template/typst.toml
+ypst-template/lib.typ
+ypst-template/html/html.typ
+ypst-template/html/highlight.tmTheme
+html/theme.css
+html/highlight.css
+html/footnotes.css
+html/headings.css
+html/links.js
+html/footnotes.js
+html/table-wrap.js
+html/headings.js
+html/line_navigation.js
+fonts/LICENSE-Monaspace.txt

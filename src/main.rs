@@ -1,3 +1,5 @@
+#[cfg(feature = "bundled-template")]
+mod package;
 mod preprocess;
 mod site_images;
 mod site_preview;
@@ -14,7 +16,6 @@ use std::{
 };
 
 const BUILD_COMMIT: &str = env!("YPST_BUILD_COMMIT");
-const COMMIT_FILE: &str = ".ypst-commit";
 
 const MONASPACE_WOFF: &[u8] = include_bytes!("../html/monaspace.woff");
 const MONASPACE_CSS: &str = include_str!("../html/monaspace.css");
@@ -24,111 +25,6 @@ const FOOTNOTES: &str = include_str!("../html/footnotes.css");
 const HEADINGS: &str = include_str!("../html/headings.css");
 const MATHML_CSS: &str = include_str!("../html/mathml.css");
 const MATH_FONT: &[u8] = include_bytes!("../fonts/NewCMMath-Regular.otf");
-
-const PACKAGE_FILES: &[(&str, &str)] = &[
-    ("typst.toml", include_str!("../typst.toml")),
-    ("lib.typ", include_str!("../lib.typ")),
-    ("html/html.typ", include_str!("../html/html.typ")),
-    ("html/theme.css", THEME),
-    (
-        "fonts/LICENSE-Monaspace.txt",
-        include_str!("../fonts/LICENSE-Monaspace.txt"),
-    ),
-    ("html/highlight.css", HIGHLIGHT_CSS),
-    (
-        "html/highlight.tmTheme",
-        include_str!("../html/highlight.tmTheme"),
-    ),
-    ("html/footnotes.css", FOOTNOTES),
-    ("html/headings.css", HEADINGS),
-    ("html/links.js", include_str!("../html/links.js")),
-    ("html/footnotes.js", include_str!("../html/footnotes.js")),
-    ("html/table-wrap.js", include_str!("../html/table-wrap.js")),
-    ("html/headings.js", include_str!("../html/headings.js")),
-    (
-        "html/line_navigation.js",
-        include_str!("../html/line_navigation.js"),
-    ),
-];
-
-fn package_directory(
-    platform: &str,
-    appdata: Option<&str>,
-    xdg: Option<&str>,
-    home: Option<&str>,
-) -> Result<PathBuf, String> {
-    let home = home.filter(|v| !v.is_empty()).map(PathBuf::from);
-    let base = match platform {
-        "windows" => appdata
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| home.as_ref().map(|p| p.join("AppData/Roaming"))),
-        "macos" => home.as_ref().map(|p| p.join("Library/Application Support")),
-        _ => xdg
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| home.as_ref().map(|p| p.join(".local/share"))),
-    }
-    .ok_or("cannot locate the user package directory")?;
-    Ok(base.join("typst/packages/local/ypst-template/0.1.0"))
-}
-
-fn default_package_directory() -> Result<PathBuf, String> {
-    package_directory(
-        env::consts::OS,
-        env::var("APPDATA").ok().as_deref(),
-        env::var("XDG_DATA_HOME").ok().as_deref(),
-        env::var("HOME")
-            .ok()
-            .or_else(|| env::var("USERPROFILE").ok())
-            .as_deref(),
-    )
-}
-
-fn compile_package_directory(args: &[String]) -> Result<PathBuf, String> {
-    let mut root = env::var_os("TYPST_PACKAGE_PATH").map(PathBuf::from);
-    for (i, arg) in args.iter().enumerate() {
-        if arg == "--package-path" {
-            root = Some(PathBuf::from(
-                args.get(i + 1).ok_or("missing --package-path value")?,
-            ));
-        } else if let Some(value) = arg.strip_prefix("--package-path=") {
-            root = Some(PathBuf::from(value));
-        }
-    }
-    match root {
-        Some(root) => Ok(root.join("local/ypst-template/0.1.0")),
-        None => default_package_directory(),
-    }
-}
-
-fn ensure_package(target: &Path) -> Result<bool, String> {
-    if fs::read_to_string(target.join(COMMIT_FILE)).ok().as_deref() == Some(BUILD_COMMIT) {
-        return Ok(false);
-    }
-    install_package(target)?;
-    Ok(true)
-}
-
-fn install_package(target: &Path) -> Result<(), String> {
-    for (name, contents) in PACKAGE_FILES {
-        let path = target.join(name);
-        fs::create_dir_all(path.parent().unwrap())
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        if fs::read(&path).ok().as_deref() != Some(contents.as_bytes()) {
-            let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap())
-                .map_err(|e| e.to_string())?;
-            temp.write_all(contents.as_bytes())
-                .map_err(|e| e.to_string())?;
-            temp.persist(&path)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-    }
-    fs::write(target.join(COMMIT_FILE), BUILD_COMMIT)
-        .map_err(|e| format!("{}: {e}", target.join(COMMIT_FILE).display()))?;
-    Ok(())
-}
 
 fn short_diagnostics(args: &[String]) -> bool {
     let mut format = "short";
@@ -221,14 +117,7 @@ fn changed_entry(
     if processed == original {
         return Ok(None);
     }
-    let mut file = tempfile::Builder::new()
-        .prefix(".ypst-entry-")
-        .suffix(".typ")
-        .tempfile_in(source.parent().ok_or("source has no parent")?)
-        .map_err(|e| e.to_string())?;
-    file.write_all(processed.as_bytes())
-        .map_err(|e| e.to_string())?;
-    Ok(Some(file))
+    preprocess::sibling(source, ".ypst-entry-", processed).map(Some)
 }
 
 fn validate_output(source: &Path, output: &Path) -> Result<(), String> {
@@ -243,6 +132,20 @@ fn math_font_name() -> String {
     format!("ypst-NewCMMath-{}.otf", &digest[..16])
 }
 
+// Keep the inline Typst entry point in ypst-template/html/html.typ in the same order.
+fn browser_scripts(template: bool) -> String {
+    let mut scripts = vec![include_str!("../html/links.js")];
+    if template {
+        scripts.push(include_str!("../html/footnotes.js"));
+    }
+    scripts.extend([
+        include_str!("../html/table-wrap.js"),
+        include_str!("../html/headings.js"),
+        include_str!("../html/line_navigation.js"),
+    ]);
+    scripts.join("\n")
+}
+
 fn shared_assets(
     root: &Path,
     template: bool,
@@ -252,20 +155,14 @@ fn shared_assets(
     let css = [MONASPACE_CSS, THEME, HIGHLIGHT_CSS, FOOTNOTES, HEADINGS].join("\n");
     let font_name = math_font_name();
     let mathml_css = MATHML_CSS.replace("__YPST_MATH_FONT_URL__", &font_name);
-    let js = format!(
-        "(() => {{\n{}\n{}\n{}\n{}\n{}\n}})();\n",
-        include_str!("../html/links.js"),
-        include_str!("../html/footnotes.js"),
-        include_str!("../html/table-wrap.js"),
-        include_str!("../html/headings.js"),
-        include_str!("../html/line_navigation.js")
-    );
     let mut files: Vec<(&str, &[u8])> = vec![("mathml.css", mathml_css.as_bytes())];
     if template || default_css {
         files.push(("theme.css", css.as_bytes()));
         files.push(("monaspace.woff", MONASPACE_WOFF));
     }
+    let js;
     if template {
+        js = format!("(() => {{\n{}\n}})();\n", browser_scripts(true));
         files.push(("theme.js", js.as_bytes()));
     }
     files.push((font_name.as_str(), MATH_FONT));
@@ -277,9 +174,13 @@ fn shared_assets(
     let dir = root
         .join("_shared/typst")
         .join(&format!("{:x}", hash.finalize())[..16]);
+    // Bundle compilation needs the template URL before we know which assets to publish.
+    let Some(has_mathml) = has_mathml else {
+        return Ok(dir);
+    };
     let needed = |name: &str| {
         let math_asset = name == "mathml.css" || name.starts_with("ypst-NewCMMath-");
-        !math_asset || has_mathml == Some(true)
+        !math_asset || has_mathml
     };
     if files.iter().any(|(name, _)| needed(name)) {
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -361,7 +262,7 @@ struct CompileOptions {
     positional: Vec<String>,
     site: Option<PathBuf>,
     assets_url: Option<String>,
-    default_css: bool,
+    default_css: Option<bool>,
 }
 
 fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
@@ -370,7 +271,7 @@ fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
         positional: Vec::new(),
         site: None,
         assets_url: None,
-        default_css: false,
+        default_css: None,
     };
     let mut output = None;
     let mut pdf = false;
@@ -406,11 +307,11 @@ fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
                 "--assets-url" => result.assets_url = Some(value),
                 _ => output = Some(value),
             }
-        } else if flag == "--default-css" {
+        } else if matches!(flag, "--default-css" | "--no-default-css") {
             if inline.is_some() {
-                return Err("--default-css does not accept a value".into());
+                return Err(format!("{flag} does not accept a value"));
             }
-            result.default_css = true;
+            result.default_css = Some(flag == "--default-css");
         } else if arg.starts_with('-') {
             result.pass.push(arg.clone());
             if inline.is_none()
@@ -484,7 +385,7 @@ fn parse_compile_options(args: &[String]) -> Result<CompileOptions, String> {
     Ok(result)
 }
 
-const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRAGMENT] [--default-css]
+const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRAGMENT] [--no-default-css]
        ypst serve [--site-root DIR] [--port PORT]
 
   ypst serve note.typ --root . --fragment L42
@@ -493,8 +394,8 @@ const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRA
     Rerun after edits to reload open pages. --fragment selects a source line
     (L42) or a named anchor. --root defaults to the working directory.
     This mode rejects --site-root.
-    --default-css applies ypst's built-in theme when INPUT does not use the
-    template.
+    --no-default-css skips the built-in theme for template-free HTML.
+    --default-css explicitly enables the default behavior.
 
   ypst serve --site-root _site --port 8766
     Serve existing files over HTTP on 127.0.0.1. The server stays in the
@@ -516,6 +417,8 @@ fn run() -> Result<i32, String> {
                 || args.iter().skip(1).any(|arg| {
                     arg == "--root"
                         || arg.starts_with("--root=")
+                        || arg == "--no-default-css"
+                        || arg.starts_with("--no-default-css=")
                         || arg == "--default-css"
                         || arg.starts_with("--default-css=")
                 }) =>
@@ -548,7 +451,7 @@ Examples:
   ypst serve note.typ                             Compile once and print a preview URL to stdout.
   ypst serve --site-root _site                     Serve existing files until Ctrl+C; URL on stderr.
   ypst stop                                       Stop the shared background preview server.
-  ypst install                                    Install the bundled Typst template.
+  ypst install                                    Install the Typst template when bundled.
 
 Compile and serve take file paths, with no document input on stdin.
 Compiled documents go to disk. Diagnostics go to stderr. Exit status is 0 on
@@ -614,7 +517,8 @@ Repository and documentation: https://github.com/jay-waves/ypst
       --root DIR          Set the Typst project root (default: working directory).
       --site-root DIR     Write an HTML bundle using the source path relative to --root.
       --assets-url URL    Set the public URL prefix for shared styles in site mode.
-      --default-css       Add ypst's default styles to HTML without the template.
+      --no-default-css    Skip the built-in theme for template-free HTML.
+      --default-css       Explicitly enable the default theme (already on).
 
 Use -- to forward Typst options explicitly, e.g. -- --font-path ./fonts.
 Compile reads files and writes artifacts to disk. A dash cannot select stdin or
@@ -628,13 +532,18 @@ short format by default.
         if args.len() != 1 {
             return Err("usage: ypst install".into());
         }
-        let target = default_package_directory()?;
-        install_package(&target)?;
-        println!(
-            "Installed @local/ypst-template:0.1.0 to {}",
-            target.display()
-        );
-        return Ok(0);
+        #[cfg(not(feature = "bundled-template"))]
+        return Err("this build does not bundle ypst-template".into());
+        #[cfg(feature = "bundled-template")]
+        {
+            let target = package::default_package_directory()?;
+            package::install_package(&target)?;
+            println!(
+                "Installed @local/ypst-template:0.1.0 to {}",
+                target.display()
+            );
+            return Ok(0);
+        }
     }
     let preview = args.first().is_some_and(|arg| arg == "__compile_preview");
     if !preview && args.first().is_none_or(|arg| arg != "compile") {
@@ -698,9 +607,10 @@ short format by default.
         return Err("source is outside --root".into());
     }
     let pdf = format_opt.as_deref() == Some("pdf");
-    if pdf && default_css {
-        return Err("--default-css is only supported for HTML output".into());
+    if pdf && default_css.is_some() {
+        return Err("CSS flags are only supported for HTML output".into());
     }
+    let default_css = default_css.unwrap_or(true);
     if pdf && site.is_some() {
         return Err("--site-root is only supported for HTML".into());
     }
@@ -753,9 +663,10 @@ short format by default.
         .map(|site| site_images::SiteImages::new(site.clone(), output.clone(), preview));
     let prepared =
         preprocess::Prepared::with_site_images(&source, &project_root, !pdf, site_images.as_ref())?;
+    #[cfg(feature = "bundled-template")]
     if prepared.uses_ypst_template {
-        let package = compile_package_directory(&pass)?;
-        if ensure_package(&package)? {
+        let package = package::compile_package_directory(&pass)?;
+        if package::ensure_package(&package)? {
             eprintln!(
                 "Updated @local/ypst-template:0.1.0 to commit {BUILD_COMMIT} at {}",
                 package.display()
@@ -805,34 +716,19 @@ short format by default.
     let mut compiler = Command::new("typst");
     compiler.arg("compile");
     let entry;
-    let mut mathml_css_url = None;
-    let mut default_css_url = None;
-    if let Some(root) = &site {
-        let assets = shared_assets(
-            root,
-            prepared.uses_template_show,
-            default_css && !prepared.uses_template_show,
-            None,
-        )?;
-        let prefix = if let Some(url) = assets_url {
-            url
-        } else {
-            format!(
-                "{}/",
-                escape_relative_url(&relative_path(&output, &assets)?)
-            )
-        };
-        mathml_css_url = Some(format!("{prefix}mathml.css"));
-        if default_css && !prepared.uses_template_show {
-            default_css_url = Some(format!("{prefix}theme.css"));
+    let asset_prefix = |assets: &Path| -> Result<String, String> {
+        if let Some(url) = &assets_url {
+            return Ok(url.clone());
         }
-        let text = &processed;
-        let mut temp = tempfile::Builder::new()
-            .prefix(".typst-bundle-")
-            .suffix(".typ")
-            .tempfile_in(source.parent().unwrap())
-            .map_err(|e| e.to_string())?;
-        write!(temp, "#document(\"index.html\")[\n{text}\n]\n").map_err(|e| e.to_string())?;
+        Ok(format!(
+            "{}/",
+            escape_relative_url(&relative_path(&output, assets)?)
+        ))
+    };
+    if let Some(root) = &site {
+        let prefix = asset_prefix(&shared_assets(root, true, false, None)?)?;
+        let bundle = format!("#document(\"index.html\")[\n{processed}\n]\n");
+        entry = Some(preprocess::sibling(&source, ".typst-bundle-", &bundle)?);
         compiler.args([
             "--format",
             "bundle",
@@ -843,7 +739,6 @@ short format by default.
             "--input",
             &format!("ypst-template-assets-prefix={prefix}"),
         ]);
-        entry = Some(temp);
     } else {
         entry = changed_entry(&source, &source_text, processed)?;
         compiler.args(["--format", "html", "--features", "html"]);
@@ -889,7 +784,7 @@ short format by default.
         entry.as_ref().map(|e| e.path()),
         &positional[0],
         source_lines,
-        usize::from(site.is_some()),
+        preprocess::layout_lines() + usize::from(site.is_some()),
         &pass,
     )?;
     if !status.success() {
@@ -899,57 +794,57 @@ short format by default.
         .as_ref()
         .map(|staged| staged.path().join("index.html"))
         .unwrap_or_else(|| target.clone());
-    let has_mathml = fs::read_to_string(&page)
-        .map_err(|e| format!("read {}: {e}", page.display()))?
-        .contains("<math");
-    if let Some(root) = &site {
-        shared_assets(
-            root,
-            prepared.uses_template_show,
-            default_css && !prepared.uses_template_show,
-            Some(has_mathml),
-        )?;
-    }
+    let html = fs::read_to_string(&page).map_err(|e| format!("read {}: {e}", page.display()))?;
+    let template = rendered_template(&html);
+    let prefix = if let Some(root) = &site {
+        let assets = shared_assets(root, template, default_css, Some(html.contains("<math")))?;
+        Some(asset_prefix(&assets)?)
+    } else {
+        None
+    };
+    finish_html(
+        &page,
+        &html,
+        title,
+        default_css,
+        prefix.as_deref(),
+        template,
+    )?;
     if staged_preview.is_some() {
-        finish_html(
-            &page,
-            title,
-            default_css,
-            default_css_url.as_deref(),
-            mathml_css_url.as_deref(),
-            prepared.uses_template_show,
-        )?;
         site_images.unwrap().publish()?;
         fs::rename(page, &target).map_err(|e| format!("write {}: {e}", target.display()))?;
-    } else {
-        finish_html(
-            &target,
-            title,
-            default_css,
-            default_css_url.as_deref(),
-            mathml_css_url.as_deref(),
-            prepared.uses_template_show,
-        )?;
     }
     Ok(0)
 }
 
+fn rendered_template(html: &str) -> bool {
+    // Match an actual attribute, ignoring inactive markup and quoted values.
+    static MARKER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"^<div(?:[^"'><]|"[^"]*"|'[^']*')*\sdata-ypst-template="true"(?:\s|>)"#)
+            .unwrap()
+    });
+    html.contains("data-ypst-template")
+        && html_tokens()
+            .find_iter(html)
+            .any(|tag| MARKER.is_match(tag.as_str()))
+}
+
 fn finish_html(
     path: &Path,
+    html: &str,
     title: &str,
     default_css: bool,
-    default_css_url: Option<&str>,
-    mathml_css_url: Option<&str>,
-    uses_template_show: bool,
+    prefix: Option<&str>,
+    template: bool,
 ) -> Result<(), String> {
-    let html = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let mut output = svg_glyphs::optimize(&html, uses_template_show);
+    let mut output = svg_glyphs::optimize(html, template);
     finish_html_head(&mut output, title);
     let has_mathml = output.contains("<math");
     let mut resources = Vec::new();
     if has_mathml {
         output = mark_math_fences(&output);
-        if let Some(url) = mathml_css_url {
+        if let Some(prefix) = prefix {
+            let url = &format!("{prefix}mathml.css");
             resources.push(format!(
                 "<link rel=\"stylesheet\" data-ypst-mathml href=\"{}\">",
                 html_attr(url)
@@ -960,19 +855,18 @@ fn finish_html(
             resources.push(format!("<style data-ypst-mathml>\n{mathml_css}\n</style>"));
         }
     }
-    if !uses_template_show && !default_css {
+    if !template && !default_css {
         resources.push(format!("<style data-ypst-headings>\n{HEADINGS}\n</style>"));
     }
-    if !uses_template_show {
+    if !template {
         resources.push(format!(
-            "<script data-ypst-heading-hooks>\ndocument.addEventListener('DOMContentLoaded', () => {{\n{}\n{}\n{}\n}});\n</script>",
-            include_str!("../html/links.js"),
-            include_str!("../html/table-wrap.js"),
-            include_str!("../html/headings.js")
+            "<script data-ypst-heading-hooks>\ndocument.addEventListener('DOMContentLoaded', () => {{\n{}\n}});\n</script>",
+            browser_scripts(false)
         ));
     }
-    if default_css && !uses_template_show {
-        if let Some(url) = default_css_url {
+    if default_css && !template {
+        if let Some(prefix) = prefix {
+            let url = &format!("{prefix}theme.css");
             resources.push(format!(
                 "<link rel=\"stylesheet\" data-ypst-default-css href=\"{}\">",
                 html_attr(url)
@@ -1250,6 +1144,8 @@ mod tests {
     fn shared_assets_skip_math_font_when_no_mathml_is_rendered() {
         let root = tempfile::tempdir().unwrap();
         let dir = shared_assets(root.path(), false, true, None).unwrap();
+        assert!(!dir.exists());
+        shared_assets(root.path(), false, true, Some(false)).unwrap();
         assert!(dir.join("theme.css").is_file());
         assert!(!dir.join("mathml.css").exists());
         assert!(!dir.join(math_font_name()).exists());
@@ -1265,25 +1161,60 @@ mod tests {
     }
 
     #[test]
-    fn default_css_is_opt_in_for_template_free_html() {
-        let dir = tempfile::tempdir().unwrap();
-        let page = dir.path().join("note.html");
-        fs::write(&page, "<html><head></head><body><p>Note</p></body></html>").unwrap();
-        finish_html(&page, "Note", true, None, None, false).unwrap();
-        let html = fs::read_to_string(&page).unwrap();
-        assert!(html.contains("data-ypst-default-css"));
-        assert!(html.contains("data-ypst-heading-hooks"));
-
-        fs::write(&page, "<html><head></head><body><p>Note</p></body></html>").unwrap();
-        finish_html(&page, "Note", false, None, None, false).unwrap();
-        let html = fs::read_to_string(&page).unwrap();
-        assert!(!html.contains("data-ypst-default-css"));
-        assert!(html.contains("data-ypst-heading-hooks"));
+    fn template_marker_must_be_rendered() {
+        let marker = r#"<div class="typst-document" data-ypst-template="true">"#;
+        assert!(rendered_template(marker));
+        assert!(rendered_template(
+            r#"<div data-ypst-template="true" class="typst-document">"#
+        ));
+        assert!(!rendered_template(
+            r#"<div title=' data-ypst-template="true" '>"#
+        ));
+        assert!(!rendered_template(&format!(
+            "<script>'{marker}'</script><!-- {marker} -->"
+        )));
+        assert!(!rendered_template(r#"<div class="typst-document">"#));
     }
 
     #[test]
+    fn template_free_html_keeps_navigation_with_either_theme_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("note.html");
+        fs::write(&page, "<html><head></head><body><p>Note</p></body></html>").unwrap();
+        finish_html(
+            &page,
+            &fs::read_to_string(&page).unwrap(),
+            "Note",
+            true,
+            None,
+            false,
+        )
+        .unwrap();
+        let html = fs::read_to_string(&page).unwrap();
+        assert!(html.contains("data-ypst-default-css"));
+        assert!(html.contains("data-ypst-heading-hooks"));
+        assert!(html.contains(include_str!("../html/line_navigation.js")));
+
+        fs::write(&page, "<html><head></head><body><p>Note</p></body></html>").unwrap();
+        finish_html(
+            &page,
+            &fs::read_to_string(&page).unwrap(),
+            "Note",
+            false,
+            None,
+            false,
+        )
+        .unwrap();
+        let html = fs::read_to_string(&page).unwrap();
+        assert!(!html.contains("data-ypst-default-css"));
+        assert!(html.contains("data-ypst-heading-hooks"));
+        assert!(html.contains(include_str!("../html/line_navigation.js")));
+    }
+
+    #[test]
+    #[cfg(feature = "bundled-template")]
     fn standalone_html_uses_remote_font_and_local_fallback() {
-        let template = include_str!("../html/html.typ");
+        let template = include_str!("../ypst-template/html/html.typ");
         assert!(template.contains("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/"));
         assert!(!template.contains("read(\"monaspace.css\")"));
         assert!(THEME.contains("\"Monaspace Neon\", Consolas, Menlo, ui-monospace, monospace"));
@@ -1359,81 +1290,6 @@ mod tests {
         assert_eq!(normalized_exit(1), ExitCode::FAILURE);
         assert_eq!(normalized_exit(2), ExitCode::FAILURE);
         assert_eq!(normalized_exit(42), ExitCode::FAILURE);
-    }
-    #[test]
-    fn package_commit_controls_automatic_refresh() {
-        let root = tempfile::tempdir().unwrap();
-        let target = root.path().join("package");
-        assert!(ensure_package(&target).unwrap());
-        assert_eq!(
-            fs::read_to_string(target.join(COMMIT_FILE)).unwrap(),
-            BUILD_COMMIT
-        );
-        fs::write(target.join("lib.typ"), "local edit").unwrap();
-        assert!(!ensure_package(&target).unwrap());
-        assert_eq!(
-            fs::read_to_string(target.join("lib.typ")).unwrap(),
-            "local edit"
-        );
-        fs::write(target.join(COMMIT_FILE), "older commit").unwrap();
-        assert!(ensure_package(&target).unwrap());
-        assert_eq!(
-            fs::read_to_string(target.join("lib.typ")).unwrap(),
-            include_str!("../lib.typ")
-        );
-        fs::remove_file(target.join(COMMIT_FILE)).unwrap();
-        assert!(ensure_package(&target).unwrap());
-    }
-
-    #[test]
-    fn compile_package_path_accepts_both_option_forms() {
-        for args in [
-            vec!["--package-path", "custom"],
-            vec!["--package-path=custom"],
-        ] {
-            let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
-            assert_eq!(
-                compile_package_directory(&args).unwrap(),
-                PathBuf::from("custom/local/ypst-template/0.1.0")
-            );
-        }
-    }
-
-    #[test]
-    fn install_uses_fixed_version_and_preserves_other_files() {
-        let root = tempfile::tempdir().unwrap();
-        let target = root.path().join("ypst-template/0.1.0");
-        fs::create_dir_all(target.join("fonts")).unwrap();
-        fs::write(target.join("fonts/custom.ttf"), b"font").unwrap();
-        install_package(&target).unwrap();
-        assert_eq!(
-            fs::read_to_string(target.join("lib.typ")).unwrap(),
-            include_str!("../lib.typ")
-        );
-        assert_eq!(fs::read(target.join("fonts/custom.ttf")).unwrap(), b"font");
-        install_package(&target).unwrap();
-    }
-    #[test]
-    #[cfg(not(windows))]
-    fn package_path_respects_xdg_and_fixed_version() {
-        let path = package_directory("linux", None, Some("relative"), Some("/home/test")).unwrap();
-        assert_eq!(
-            path,
-            PathBuf::from("/home/test/.local/share/typst/packages/local/ypst-template/0.1.0")
-        );
-        assert_eq!(
-            package_directory("linux", None, Some("/data"), Some("/home/test")).unwrap(),
-            PathBuf::from("/data/typst/packages/local/ypst-template/0.1.0")
-        );
-    }
-    #[test]
-    fn package_path_respects_windows_appdata_and_fixed_version() {
-        let appdata = std::env::temp_dir().join("ypst-test-appdata");
-        let path = package_directory("windows", appdata.to_str(), None, None).unwrap();
-        assert_eq!(
-            path,
-            appdata.join("typst/packages/local/ypst-template/0.1.0")
-        );
     }
     #[test]
     fn maps_only_diagnostics_from_wrapped_source() {
@@ -1516,7 +1372,11 @@ mod tests {
         assert_eq!(parsed.positional, ["note.typ", "out.pdf"]);
         assert_eq!(parsed.pass, ["--format", "pdf"]);
         let parsed = parse_compile_options(&["note.typ".into(), "--default-css".into()]).unwrap();
-        assert!(parsed.default_css);
+        assert_eq!(parsed.default_css, Some(true));
+        let parsed =
+            parse_compile_options(&["note.typ".into(), "--no-default-css".into()]).unwrap();
+        assert_eq!(parsed.default_css, Some(false));
+        assert!(parse_compile_options(&["--no-default-css=yes".into()]).is_err());
         assert!(parse_compile_options(&["--default-css=yes".into()]).is_err());
     }
 }

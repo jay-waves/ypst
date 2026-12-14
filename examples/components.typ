@@ -1,10 +1,21 @@
 // Compile from the repository root with --root .; see README.md.
-#import "../lib.typ": (
-  template, front-matter, sidenote, definition, theorem,
-  lemma, corollary, proof,
-)
+#import "../ypst-template/lib.typ": template, front-matter, sidenote
 #set document(title: "Template components / 模板用法")
 #show: template.with(layout: sys.inputs.at("layout", default: "portrait"))
+
+#import "@preview/ctheorems:1.1.3": thmrules, thmbox, thmproof
+#show: thmrules
+#show figure.where(kind: "thmenv"): it => context {
+  if target() != "html" { return it }
+  show pad: box => box.body
+  show h: _ => [ ]
+  html.div(class: "ctheorem", it)
+}
+#let theorem = thmbox("theorem", "Theorem", base_level: 1)
+#let lemma = thmbox("lemma", "Lemma", base_level: 1)
+#let proof = thmproof("proof", "Proof")
+#let definition = thmbox("definition", "Definition", base_level: 1)
+#let corollary = thmbox("corollary", "Corollary", base_level: 1)
 
 #front-matter[
   = Template components / 模板用法

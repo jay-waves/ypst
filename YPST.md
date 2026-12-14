@@ -1,24 +1,33 @@
 # ypst developer manual
 
 This document owns architecture, maintenance, and delivery details. User-facing
-instructions belong in [README.md](README.md); shared terms belong in
-[GLOSSARY.md](GLOSSARY.md). Follow [AGENTS.md](AGENTS.md) when making changes.
+instructions belong in [README.md](README.md). Follow [AGENTS.md](AGENTS.md) when making changes.
 
 ## Repository layout
 
 | Location | Responsibility |
 | --- | --- |
 | `src/` | Rust CLI, preprocessing, resources, and preview service |
-| `lib.typ` | Public template entry point and PDF/shared template behavior |
-| `html/` | HTML template, styles, browser scripts, highlighting theme, and web fonts |
+| `ypst-template/lib.typ` | Public template entry point and PDF/shared template behavior |
+| `ypst-template/html/` | Template HTML rendering and Typst highlighting theme |
+| `html/` | Shared styles, browser scripts, web fonts and CLI adapters |
 | `fonts/` | Font assets, licenses, notices, and Georgia extraction helper |
 | `examples/` | Executable Typst examples and their image assets |
 | `tools/` | Packaging and focused verification scripts |
 | `.github/workflows/` | Build and release automation |
-| `typst.toml` | Fixed package identity and bundled-asset inventory |
+| `ypst-template/typst.toml` | Fixed package identity and bundled-asset inventory |
 
-The root `lib.typ` is the public template entry point, not a duplicate browser
-stylesheet. Keep browser presentation in `html/`.
+The checkout template reads shared assets from the repository's `html/`
+directory. Compile checkout examples with the repository as `--root`.
+`ypst-template/package.files` lists the inputs for both `build.rs` and
+`tools/package_template.py`. Both strip the template directory prefix and
+resolve shared assets relative to the packaged HTML helper. Installed packages
+and release archives work outside the checkout.
+
+The default Cargo feature `bundled-template` enables `src/package.rs`.
+`cargo build --locked --no-default-features` builds without the template
+source tree, automatic synchronization or support for `ypst install`.
+Typst still resolves separately installed packages normally.
 
 ## Development workflow
 
@@ -43,9 +52,15 @@ include/import paths inside the compilation root, caches repeated references,
 and rejects cycles. Changed dependencies use temporary sibling copies to retain
 caller-relative paths; original files are not modified. Source directories must
 be writable. Registry packages and dynamic paths are not recursively rewritten,
-except for literal CeTZ imports, which receive an HTML adapter.
+except for literal CeTZ imports and Physica 0.9.8 imports. The adapters in
+`html/cetz.typ` and `html/physica.typ` re-export the original packages.
+Physica uses hidden content to reserve index widths, which Typst drops in
+MathML. The adapter asks Physica to resolve each index separately and emits
+successive attachments with empty bases after the first. Keep the version
+guard because this relies on the package's attachment structure. PDF uses
+the original package.
 
-For all HTML compilations, preprocessing adds one layout adapter for `grid`,
+For all HTML compilations, preprocessing injects `html/layout.typ` for `grid`,
 `align`, `pad`, `stack`, `place`, and horizontal spacing. It keeps their content
 in HTML and uses simple divs where Typst layout has no HTML equivalent. Grid
 columns, stack direction/spacing, padding, and placement are not preserved.
@@ -60,9 +75,15 @@ reserve their IDs. Anchor insertions and import rewrites are applied in reverse
 source-offset order so rewriting does not change recorded line numbers.
 PDF preprocessing does not inject anchors.
 
+The CLI assembles shared link, table, heading and navigation scripts in
+`browser_scripts`. Template bundles also include footnote handling. Standalone
+template output reads the same scripts in `ypst-template/html/html.typ` so native Typst can
+render it directly. For template-free HTML the CLI injects the shared scripts
+once, independently of the theme setting.
+
 `html/line_navigation.js` resolves exact fragments first, then falls back to
 the preceding source-line anchor (or the first one). It opens containing
-collapsed sections and scrolls after font/page loading. The `L#` convention
+collapsed sections and scrolls on the next frame after fonts and the page load so browser scroll restoration cannot undo a repeated jump. The `L#` convention
 has no file identity; it cannot address lines in dependencies.
 
 ## Package synchronization
@@ -81,8 +102,7 @@ Git must supply the full source commit in `YPST_BUILD_COMMIT`.
 
 - `front-matter`: unnumbered headings without a forced page break.
 - `sidenote`: text or image notes; use `side-image: path("image.png")` for caller-relative images.
-- `definition`, `theorem`, `lemma`, `corollary`, `proof`: environments with English titles. Each statement type has its own counter; proofs are unnumbered and end with a square. Use `#theorem([Name])[Body] <label>` for a named statement or `numbering: none` to omit its number without advancing the counter. PDF block styling options can be passed to the statement; HTML uses dedicated CSS classes. These are template helpers, not the full ctheorems API (`qedhere` and custom counter inheritance are not provided).
-- Native equation, figure, and table references. Equations, figures, tables, and statement environments use chapter-prefixed numbering in PDF and HTML; counters restart at numbered top-level headings. Equations automatically omit the chapter prefix inside `#set heading(numbering: none)` scopes, including `front-matter`; references follow the target equation’s scope. Entering or leaving these scopes does not reset the equation counter. Explicit equation numbering settings, including `none`, remain unchanged.
+- Native equation, figure, and table references. Equations, figures, and tables use chapter-prefixed numbering in PDF and HTML; counters restart at numbered top-level headings. Equations automatically omit the chapter prefix inside `#set heading(numbering: none)` scopes, including `front-matter`; references follow the target equation’s scope. Entering or leaving these scopes does not reset the equation counter. Explicit equation numbering settings, including `none`, remain unchanged.
 
 PDF uses native footnotes. In HTML, footnotes expand when clicked and headings
 are collapsible. Inline and display equations use SVG; display equations
@@ -90,7 +110,7 @@ are not selectable as math. PDF and HTML layouts may differ.
 
 Preprocessing follows literal local `#include` and `#import` paths within `--root`, reuses repeated references, and rejects cycles. Changed files use temporary sibling copies so relative paths keep their meaning; source directories must be writable. Original files are not modified.
 
-Code highlighting is handled entirely by Typst, including inline code and dynamically generated `raw(...)`. HTML uses `html/highlight.tmTheme` with a small light/dark CSS palette in `html/highlight.css`; keep their colors in sync. Use Typst's language names or extensions (for example, `dockerfile`, not `docker`). Unsupported languages remain plain text; optional grammars can be supplied with native `raw(syntaxes: ...)`. Custom `raw(theme: ...)` themes are supported, but colors outside the bundled palette keep their original values. ypst bundles no separate highlighter or syntax database.
+Code highlighting is handled entirely by Typst, including inline code and dynamically generated `raw(...)`. HTML uses `ypst-template/html/highlight.tmTheme` with a small light/dark CSS palette in `html/highlight.css`; keep their colors in sync. Use Typst's language names or extensions (for example, `dockerfile`, not `docker`). Unsupported languages remain plain text; optional grammars can be supplied with native `raw(syntaxes: ...)`. Custom `raw(theme: ...)` themes are supported, but colors outside the bundled palette keep their original values. ypst bundles no separate highlighter or syntax database.
 
 ### HTML export
 
@@ -116,27 +136,26 @@ ypst compile note.typ --root . --site-root _site          # site output
 Use native `image` for local files. ypst does not fetch remote image URLs.
 
 The template's HTML show rules stay inside `#show: template`; they change
-equations, headings, figures, and layout semantics as well as markup. ypst reads
-the source syntax tree to recognize that macro (including renamed and module
-imports) and only then omits its generic heading wrapper and applies the
-template's SVG styling. Automatically applying the whole template to an
-unrelated Typst document would change its document behavior and require the
-package. The independent MathML styling does not require it. Pass
-`--default-css` to apply ypst's bundled theme to a document that does not use
-the template. The flag has no effect when the template already provides its
-theme.
+equations, headings, figures, and layout semantics as well as markup. The template marks its rendered
+wrapper with `data-ypst-template="true"`. The CLI checks this marker to select
+SVG styling and avoid duplicate browser scripts, even for indirect template
+calls. A literal package import only triggers package synchronization.
+Site builds compute the template asset URL before compilation and publish
+the required assets after inspecting the output.
 
 Site output writes `_site/note.typ/index.html`; deploy the entire `_site`
 directory. Links are preserved as written, so use paths relative to the output
 page. Images externalized by site mode do not apply native image set/show rules;
 set `width`, `height`, and `alt` directly on those calls.
 
-Pass `--default-css` to apply ypst's bundled theme to HTML documents that do not
-use `ypst-template`. Standalone output embeds the styles; site output stores
-them with the hashed shared assets. The flag has no effect when the template
+Template-free HTML uses the bundled theme by default. `--no-default-css`
+disables it and `--default-css` enables it. The last flag wins. Standalone output embeds the styles; site output stores
+them with the hashed shared assets. Neither flag has an effect when the template
 already provides its theme. ypst adds MathML layout styles and folds headings
 in template-free HTML. Standalone MathML embeds the bundled New Computer Modern
 Math font; site output stores it in the hashed shared-assets directory.
+MathML text uses the document font and native math sizing so text and digits
+at the same script depth scale together.
 HTML postprocessing marks plain round and square MathML delimiters with
 `data-ypst-fence` so `html/mathml.css` can trim excess space around stretchy
 glyphs without changing vertical bars or operators with explicit attributes.
@@ -148,9 +167,10 @@ local fallbacks. PDF remains available with `ypst compile note.typ note.pdf`.
 
 | Package | Use with this template |
 | --- | --- |
+| [ctheorems](https://typst.app/universe/package/ctheorems/) | External package. Its `thmrules` unwraps figures, so the document adds a `.ctheorem` wrapper after that rule for HTML styling. See [README](README.md#migrating-theorem-environments). |
 | [Physica](https://typst.app/universe/package/physica/) | Derivatives, vector calculus, and other scientific notation. Import as a module to avoid name collisions; see `examples/scientific.typ`. |
 | [CeTZ](https://typst.app/universe/package/cetz/) | Custom vector drawings. `ypst` automatically adapts literal `@preview/cetz:...` imports for HTML, rendering canvases as SVG. Module aliases, named/wildcard imports, and local include/import dependencies are supported; PDF keeps native drawings. See `examples/scientific.typ`. |
-| [headcount](https://typst.app/universe/package/headcount/) | Chapter-dependent native counters. Integrated into equations, figures, tables, and the template’s small theorem environment layer. |
+| [headcount](https://typst.app/universe/package/headcount/) | Chapter-dependent native counters. Integrated into equations, figures, and tables. |
 
 CeTZ adaptation preserves the imported package's other exports and does not modify source files. Existing `html.frame` wrappers remain supported. With plain `typst compile`, wrap drawings in the template's `cetz-frame(...)` helper (or `html.frame` for HTML only). Dynamic package imports and CeTZ imports inside other registry packages are not rewritten.
 
@@ -199,7 +219,7 @@ the selected glyphs, so viewing the same PDF elsewhere preserves its appearance.
 HTML uses browser/system fallback on the viewing device and can look different
 across devices. Headings and prose retain their explicit serif font settings.
 
-The `[tool.ypst-template.assets]` tables in `typst.toml` record bundled asset
+The `[tool.ypst-template.assets]` tables in `ypst-template/typst.toml` record bundled asset
 versions, files, sources and licenses. They are an inventory of this checkout,
 not an automatic installer or updater; fonts remain separately installed. The
 font version strings come from the files' embedded metadata.
@@ -290,18 +310,17 @@ Each successful publication becomes the latest release, then removes previous ro
 
 Run `python3 tools/package_template.py OUTPUT_DIR` to create the ZIP and
 tar.xz archives and SHA-256 checksums. The package manifest must remain at
-`0.1.0`. Archives copy the canonical top-level README, developer manual, and
-glossary; no separate documentation source is maintained. The font archive
+`0.1.0`. Archives copy the canonical top-level README and developer manual. The font archive
 copies the same documents alongside its licenses and extraction helper.
 The template archive contains no compiler binary or fonts. The asset inventory
-in `typst.toml` describes the checkout, not the archive file list.
+in the packaged `typst.toml` uses paths relative to the repository root.
 
 ## Preview service protocol
 
 
 ```sh
 ypst serve note.typ --root .
-ypst serve note.typ --default-css
+ypst serve note.typ --no-default-css
 ypst serve --site-root _site --port 8766
 ypst stop
 ```
@@ -312,8 +331,8 @@ stderr, with short diagnostics mapped to the original source. It starts or
 reuses the ypst service on `127.0.0.1:8766`. The ypst service has a separate
 port and managed directory from cmrak. A service hosting another directory on
 the same port is not reused.
-Pass `--default-css` to apply ypst's bundled theme when the source does not use
-the template; the flag is forwarded to the preview compilation.
+Preview forwards the last explicit CSS flag to the compiler and otherwise
+uses the same defaults as standalone compilation.
 
 Preview builds for the same project share a lock because they share image
 files. Externalized images under `_shared/typst/preview-images` are keyed by
@@ -325,7 +344,7 @@ server revalidates these images using ETags. Site exports keep the existing
 content-based image names under `_shared/typst/images`.
 
 After publishing the HTML, `serve INPUT` sends the server a loopback HTTP notification. Pass
-`--fragment section` (with or without `#`) to include a jump to that fragment.
+`--fragment section` (with or without `#`) to include the fragment in both the printed URL and the notification.
 The server reads the revision before serving the HTML. A same-origin SharedWorker
 keeps one SSE connection for open previews and signals tabs to check their page
 revisions after changes or reconnects. Browsers where the worker cannot start

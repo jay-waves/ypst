@@ -2,8 +2,7 @@
 ///
 /// Common imports and usage (adjust the path relative to your document):
 /// ```typst
-/// #import "../appx/theme.typ": template, sidenote, theorem, lemma, corollary,
-///   definition, proof
+/// #import "@local/ypst-template:0.1.0": template, sidenote
 /// #set document(title: "Notes", keywords: ("robotics",))
 /// #show: template.with(theme: "light", layout: "portrait")
 /// ```
@@ -13,8 +12,6 @@
 /// - `front-matter(body)`: introductory content with unnumbered headings.
 /// - `sidenote(body, aside, side-image: none)`: body with a right-hand sidenote and optional image.
 /// - `footnote(body)`: a native PDF footnote and an inline HTML disclosure.
-/// - `theorem` / `lemma` / `corollary`: theorem, lemma, and corollary environments.
-/// - `definition` / `proof`: definition and proof environments.
 /// - `cetz-frame(body)`: render a CeTZ canvas in both HTML and PDF.
 ///
 /// HTML export: `ypst compile path/to/note.typ note.html` from the checkout.
@@ -105,7 +102,7 @@
 }
 
 // Components are evaluated contextually so one template configuration also
-// controls diagrams, sidenotes, and theorem environments.
+// controls diagrams and sidenotes.
 #let _theme = state("ypst-template.theme", "light")
 
 // Keep opening punctuation with the following Han glyph and closing
@@ -205,8 +202,6 @@
 }
 
 // Native figure counters provide labels/references; headcount adds the chapter.
-#let _statement_kinds = ("theorem", "lemma", "corollary", "definition", "proof")
-#let _statement_numbering = dependent-numbering("1.1")
 #let _figure_numbering = dependent-numbering("1.1a")
 // Record the heading style at each equation, so references use the target's
 // scope even when the reference itself has different heading settings.
@@ -218,45 +213,6 @@
         numbering("(1.1)", counter(heading).get().first(), ..numbers)
     }
 }
-
-// A small renderer shared by all statement environments. Each kind has its
-// own native counter. Optional positional names retain theorem([Name])[...].
-#let _statement(kind, title, supplement, boxed, ..args, body,
-    numbering: _statement_numbering, name: none) = {
-    let names = args.pos()
-    assert(names.len() <= 1, message: "Expected at most one statement name.")
-    let name = if names.len() > 0 { names.first() } else { name }
-    let rendered = context {
-        let palette = _palette(_theme.get())
-        let content = [
-            #strong[
-                #title#if numbering != none [~#context counter(figure.where(kind: kind)).display(numbering)]
-                #if name != none [ (#name)]
-            ]: #body#if kind == "proof" [ #if target() == "html" { html.span(class: "proof-qed", [□]) } else { h(1fr); $square$ }]
-        ]
-        if target() == "html" {
-            html.div(class: "theorem-environment" + if boxed { " theorem-box" } else { "" }, content)
-        } else {
-            block.with(
-                width: 100%, breakable: true,
-                inset: if boxed { (x: 1em, y: .5em) } else { 0pt },
-                fill: if boxed { palette.pre-bg } else { none },
-                stroke: if boxed { .4pt + palette.border } else { none },
-                radius: if boxed { 3pt } else { 0pt },
-            )(..args.named(), content)
-        }
-    }
-    figure(rendered, kind: kind, supplement: supplement,
-        numbering: numbering, outlined: false)
-}
-
-/// Statements have independent chapter-based counters and native references.
-#let theorem = _statement.with("theorem", "Theorem", [Thm.], true)
-#let lemma = _statement.with("lemma", "Lemma", [Lemma], true)
-#let corollary = _statement.with("corollary", "Corollary", [Cor.], false)
-#let definition = _statement.with("definition", "Definition", [Def.], true)
-/// Unnumbered proof with an automatic end symbol.
-#let proof = _statement.with("proof", "Proof", [Proof], false, numbering: none)
 
 // Only numbered headings reset chapter-dependent counters. Apply this after
 // each target's heading design so it does not get discarded by that design.
@@ -276,8 +232,7 @@
         it
     }
     _reset_numbered(
-        (math.equation, figure.where(kind: image), figure.where(kind: table))
-            + _statement_kinds.map(kind => figure.where(kind: kind)), body,
+        (math.equation, figure.where(kind: image), figure.where(kind: table)), body,
     )
 }
 
@@ -398,10 +353,6 @@
         )
     }
     show figure.caption: set text(size: _font_size.tiny)
-
-    show figure: it => {
-        if it.kind in _statement_kinds { align(start, it.body) } else { it }
-    }
 
     // code block
     show raw.where(block: true): it => {

@@ -367,14 +367,11 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
     let mut input = None;
     let mut fragment = None;
     let mut root = PathBuf::from(".");
-    let mut default_css = false;
+    let mut css_flag = None;
     let mut i = 0;
     while i < values.len() {
         match values[i].as_str() {
-            "--default-css" => default_css = true,
-            value if value.starts_with("--default-css=") => {
-                return Err("--default-css does not accept a value".into());
-            }
+            flag @ ("--default-css" | "--no-default-css") => css_flag = Some(flag),
             "--fragment" => {
                 i += 1;
                 fragment = Some(values.get(i).ok_or("--fragment requires a value")?.clone());
@@ -417,8 +414,8 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
         .arg(&input)
         .arg("--site-root")
         .arg(&site);
-    if default_css {
-        compiler.arg("--default-css");
+    if let Some(flag) = css_flag {
+        compiler.arg(flag);
     }
     let status = compiler
         .args(["--", "--root"])
@@ -436,7 +433,14 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
     let root = dunce::canonicalize(shared_root()).map_err(|e| e.to_string())?;
     let relative = preview_relative_url(&root, &page)?;
     notify(ADDRESS, &root, Some(&relative), fragment.as_deref())?;
-    println!("http://{ADDRESS}/{relative}");
+    let mut url =
+        url::Url::parse(&format!("http://{ADDRESS}/{relative}")).map_err(|e| e.to_string())?;
+    url.set_fragment(
+        fragment
+            .as_deref()
+            .map(|s| s.strip_prefix('#').unwrap_or(s)),
+    );
+    println!("{url}");
     Ok(())
 }
 

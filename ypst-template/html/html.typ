@@ -34,11 +34,6 @@
             }
         ])
     }
-    show figure: it => {
-        if type(it.kind) == str and it.kind in ("theorem", "lemma", "corollary", "definition", "proof") {
-            it.body
-        } else { it }
-    }
     show heading: it => {
         show math.equation: math.bold
         it
@@ -46,6 +41,7 @@
 
     // During bundle document rendering the contextual target is HTML, so the
     // wrapper marks bundle mode with a private compiler input.
+    let shared = "../../html/"
     let bundled = sys.inputs.at("ypst-template-bundle", default: "false") == "true"
     let assets = sys.inputs.at("ypst-template-assets-prefix", default: "assets/")
     let title = sys.inputs.at("ypst-template-title", default: "Document")
@@ -53,14 +49,14 @@
         html.elem("link", attrs: (rel: "stylesheet", href: assets + "theme.css", "data-theme": theme))
     } else {
         let font = "@font-face { font-family: 'Monaspace Neon'; src: url('https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Variable%20Web%20Fonts/Monaspace%20Neon/Monaspace%20Neon%20Var.woff') format('woff'); font-style: normal; font-weight: 200 800; font-display: swap; }"
-        html.elem("style", attrs: ("data-theme": theme), font + "\n" + read("theme.css") + "\n" + read("highlight.css") + "\n" + read("footnotes.css") + "\n" + read("headings.css"))
+        html.elem("style", attrs: ("data-theme": theme), font + "\n" + read(shared + "theme.css") + "\n" + read(shared + "highlight.css") + "\n" + read(shared + "footnotes.css") + "\n" + read(shared + "headings.css"))
     }
-    block(html.div(class: "typst-document", body))
+    block(html.elem("div", attrs: (class: "typst-document", "data-ypst-template": "true"), body))
     if bundled {
         html.script("document.title = " + repr(title) + ";")
         html.script(src: assets + "theme.js")
     } else {
         html.script("document.title = " + repr(title) + ";\n" +
-            "(() => {\n" + read("links.js") + "\n" + read("footnotes.js") + "\n" + read("table-wrap.js") + "\n" + read("headings.js") + "\n" + read("line_navigation.js") + "\n})();")
+            "(() => {\n" + read(shared + "links.js") + "\n" + read(shared + "footnotes.js") + "\n" + read(shared + "table-wrap.js") + "\n" + read(shared + "headings.js") + "\n" + read(shared + "line_navigation.js") + "\n})();")
     }
 }

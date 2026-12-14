@@ -1,4 +1,4 @@
-#import "../lib.typ": template
+#import "../ypst-template/lib.typ": template
 #import "@preview/physica:0.9.8" as physica
 #import "@preview/cetz:0.5.2" as cetz
 #set document(title: "Scientific packages / 科学排版")

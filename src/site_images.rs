@@ -177,11 +177,7 @@ impl SiteImages {
             Ok(())
         }
         visit(&linked, source, input, root, self, &mut edits)?;
-        let mut output = source.to_owned();
-        for (range, text) in edits.into_iter().rev() {
-            output.replace_range(range, &text);
-        }
-        Ok(output)
+        super::preprocess::apply_edits(source.to_owned(), edits)
     }
 }
 

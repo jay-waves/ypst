@@ -50,13 +50,15 @@ A statement with a note.#footnote[Supporting details.]
 
 ```sh
 ypst compile note.typ note.html --root .
-ypst compile note.typ note.html --default-css
+ypst compile note.typ note.html --no-default-css
 ypst compile note.typ note.pdf
 ypst compile note.typ --root . --site-root _site
 ```
 
-`--default-css` applies ypst's built-in theme when the Typst source does not use
-`ypst-template`. Standalone HTML embeds the styles; site output shares them in
+ypst applies its built-in theme by default to HTML without `ypst-template`.
+Use `--no-default-css` for a custom theme. Heading controls, line navigation
+and MathML layout stay active. `--default-css` remains supported. Neither
+flag overrides the template's own theme. Standalone HTML embeds the styles; site output shares them in
 the page's hashed asset directory. HTML without the template also gets
 collapsible heading sections. When MathML is present, standalone HTML embeds
 the bundled New Computer Modern Math font; site output shares it in the hashed
@@ -67,13 +69,51 @@ directory. Write links relative to the output page. Pass native compiler options
 after `--`, for example `-- --font-path ./fonts`. Source directories must be
 writable for temporary preprocessing copies; original sources are not changed.
 
-Use `#theorem([Name])[Body] <label>` for a named, referenceable theorem.
 PDF defaults to light A4 portrait in one column. To change the layout, replace
 `#show: template` with:
 
 ```typst
 #show: template.with(theme: "dark", layout: "landscape", columns: 2)
 ```
+
+## Package support
+
+| Package | Tested behavior |
+| --- | --- |
+| [CeTZ 0.5.2](https://typst.app/universe/package/cetz/) | ypst adapts literal imports to render canvases as SVG in HTML. PDF uses native drawings. |
+| [ctheorems 1.1.3](https://typst.app/universe/package/ctheorems/) | The template and default theme style the HTML wrapper below. The package handles numbering, proofs and references. |
+| [Physica 0.9.8](https://typst.app/universe/package/physica/) | Derivatives and vector operators use Typst math. For literal imports of this version, ypst preserves mixed upper and lower tensor index order in MathML. See [scientific examples](examples/scientific.typ). |
+| [headcount 0.1.1](https://typst.app/universe/package/headcount/) | The template uses chapter counters for equations, figures and tables. |
+
+### Migrating theorem environments
+
+Remove `theorem`, `lemma`, `definition`, `corollary` and `proof` from template
+imports. Define the environments you need with ctheorems. Place the following
+after `#show: template` if you use the template. Without it, use
+`ypst compile note.typ` and enable heading numbering for chapter
+numbers with `#set heading(numbering: "1.")`.
+
+```typst
+#import "@preview/ctheorems:1.1.3": thmrules, thmbox, thmproof
+#show: thmrules
+#show figure.where(kind: "thmenv"): it => context {
+  if target() != "html" { return it }
+  show pad: box => box.body
+  show h: _ => [ ]
+  html.div(class: "ctheorem", it)
+}
+#let theorem = thmbox("theorem", "Theorem", base_level: 1)
+#let proof = thmproof("proof", "Proof")
+
+= Squares
+#theorem[Nonnegativity][For real $x$, $x^2 >= 0$.] <squares>
+#proof[The product of two equal real numbers is nonnegative.]
+See @squares.
+```
+
+Keep the wrapper rule after `#show: thmrules`. It marks HTML for styling and
+passes PDF content through unchanged. See [components](examples/components.typ)
+for all five environments or insert the `ctheorems` snippet from `ypst-template/snippets.json`.
 
 ## Images and drawings
 
@@ -90,7 +130,7 @@ and placement become simple browser containers.
 ```sh
 ypst serve note.typ --fragment L42
 ypst serve note.typ --fragment section
-ypst serve note.typ --default-css
+ypst serve note.typ --no-default-css
 ypst serve --site-root _site --port 8766
 ypst stop
 ```
@@ -98,15 +138,16 @@ ypst stop
 `serve INPUT` compiles and prints a URL on `127.0.0.1:8766`. Open that URL and
 rerun the command after edits to refresh the preview. ypst uses its own preview
 server, separate from cmrak.
-Pass `--default-css` to apply ypst's built-in theme when the source does not
-use the template.
+Use `--no-default-css` to preview template-free HTML without the default theme.
 
 For existing HTML, open the URL printed by `serve --site-root`. The server runs
 until Ctrl+C. After updating the files, rerun the command with the same directory
 and port to refresh open tabs. Standalone HTML opened directly does not auto-reload.
 
-`L42` jumps near line 42 of the entry file. It refers only to that file, and
-line fragments are available only in HTML. Use a named fragment to jump to a label.
+`--fragment L42` and `--fragment '#L42'` both add `#L42` to the printed URL
+and jump in open previews, with or without the template. If line 42 has no
+anchor, ypst uses the preceding heading or paragraph start, or the first
+anchor if none precedes it. Line numbers refer only to the entry file in HTML. Use a named fragment to jump to a label.
 
 ## Fonts
 
@@ -127,6 +168,10 @@ python download-georgia.py --archive Georgia/georgi32.exe --license Georgia/EULA
 Linux requires `cabextract` or 7-Zip. Keep font licenses with redistributed assets.
 
 ## Standalone template
+
+From a source checkout, import `"ypst-template/lib.typ"` from a document at
+the repository root and compile with `--root .`. The source template reads
+shared browser assets from `html/`. Use a release archive for a portable copy.
 
 The release archives `ypst-template-0.1.0.zip` and `.tar.xz` work without
 ypst. Extract inside your project and replace the import with
@@ -171,5 +216,4 @@ revision you select.
 The repository's `examples/` directory contains `typography.typ`,
 `components.typ`, and `scientific.typ`. Examples import the checkout directly;
 your own documents should import the installed package.
-See [YPST.md](YPST.md) for development and maintenance and
-[GLOSSARY.md](GLOSSARY.md) for terminology.
+See [YPST.md](YPST.md) for development and maintenance.

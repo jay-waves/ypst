@@ -31,7 +31,8 @@
         Promise.all([document.fonts?.ready, new Promise(resolve => {
             if (document.readyState === 'complete') resolve();
             else window.addEventListener('load', resolve, { once: true });
-        })]).then(scroll);
+        // Chrome can restore the previous scroll position after load on reload.
+        })]).then(() => requestAnimationFrame(scroll));
     };
     window.addEventListener('hashchange', () => navigate(location.href));
     document.addEventListener('click', event => {

@@ -22,7 +22,7 @@
     /* Keep prose in the document face and upright identifiers upright. */
     m|mtext {
       font-family: var(--md-font, serif) !important;
-      font-size: 0.95em;
+      /* Leave font-size to MathML so scripts shrink at each depth. */
     }
     m|mi:not([mathvariant], [data-reader-math-variant]) { text-transform: math-auto !important; }
     m|mo[data-reader-math-bold-operator] {

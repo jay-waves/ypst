@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class AssetManifestTests(unittest.TestCase):
     def test_checkout_inventory(self):
-        with (ROOT / "typst.toml").open("rb") as manifest:
+        with (ROOT / "ypst-template/typst.toml").open("rb") as manifest:
             data = tomllib.load(manifest)
         self.assertEqual(data["package"]["version"], "0.1.0")
         assets = data["tool"]["ypst-template"]["assets"]

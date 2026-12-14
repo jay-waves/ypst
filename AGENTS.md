@@ -5,11 +5,10 @@
 
 # Documentation ownership
 
-- The only independently maintained project documents are the top-level `README.md`, `YPST.md`, and `GLOSSARY.md`.
+- The only independently maintained project documents are the top-level `README.md` and `YPST.md`.
 - `README.md` is the concise user manual: installation, essential usage, supported behavior, and user-visible limitations.
 - `YPST.md` is the developer manual: architecture, implementation details, build/test/release workflows, asset maintenance, and design decisions.
-- `GLOSSARY.md` defines agreed terminology, keywords, and naming conventions. Link to it instead of redefining terms inconsistently.
-- This `AGENTS.md` is the workflow instruction file, not a fourth project manual. Keep contributor rules here and technical explanations in `YPST.md`.
+- This `AGENTS.md` is the workflow instruction file. Keep contributor rules here and technical explanations in `YPST.md`.
 - Do not create or independently edit additional guides, nested READMEs, changelogs, or task reports. Update the appropriate top-level document instead.
 - Release archives may copy these canonical documents; do not maintain separate archive-only prose. Third-party licenses and notices remain with their assets.
 - Keep browser styles, scripts, and HTML-specific assets under `html/`; do not introduce parallel root-level or `web/` copies.
@@ -19,7 +18,7 @@
 
 - Keep this package permanently at version `0.1.0`.
 - Do not create, publish, install, or migrate to another package version.
-- Keep `typst.toml` set to `version = "0.1.0"`.
+- Keep `ypst-template/typst.toml` set to `version = "0.1.0"`.
 - When synchronizing the local Typst package, update only
   `%APPDATA%/typst/packages/local/ypst-template/0.1.0/`.
 

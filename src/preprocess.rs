@@ -9,26 +9,42 @@ use typst_syntax::{
     ast::{self, AstNode},
 };
 
-const HTML_LAYOUT_ADAPTER: &str = r#"#show grid.cell: it => context { if target() == "html" { it.body } else { it } }
-#show grid: it => context { if target() == "html" { it.children.map(html.div).join() } else { it } }
-#show h: it => context { if target() == "html" { "\u{2002}" } else { it } }
-#show align: it => context {
-  if target() != "html" { return it }
-  let horizontal = it.alignment.x
-  let css-align = if horizontal == center { "center" } else if horizontal == right { "right" } else if horizontal == end { "end" } else if horizontal == start { "start" } else { "left" }
-  html.div(style: "text-align: " + css-align, it.body)
+const HTML_LAYOUT_ADAPTER: &str = include_str!("../html/layout.typ");
+
+pub fn layout_lines() -> usize {
+    HTML_LAYOUT_ADAPTER.lines().count()
 }
-#show pad: it => context { if target() == "html" { it.body } else { it } }
-#show stack: it => context { if target() == "html" { it.children.map(html.div).join() } else { it } }
-#show place: it => context { if target() == "html" { it.body } else { it } }
-"#;
+
+pub type Edit = (std::ops::Range<usize>, String);
+
+pub fn apply_edits(mut source: String, mut edits: Vec<Edit>) -> Result<String, String> {
+    edits.sort_by_key(|(range, _)| range.start);
+    let mut boundary = source.len();
+    for (range, replacement) in edits.into_iter().rev() {
+        if range.end > boundary || source.get(range.clone()).is_none() {
+            return Err(format!("invalid or overlapping source edit at {range:?}"));
+        }
+        boundary = range.start;
+        source.replace_range(range, &replacement);
+    }
+    Ok(source)
+}
+
+pub fn sibling(source: &Path, prefix: &str, text: &str) -> Result<tempfile::NamedTempFile, String> {
+    let mut file = tempfile::Builder::new()
+        .prefix(prefix)
+        .suffix(".typ")
+        .tempfile_in(source.parent().ok_or("source has no parent")?)
+        .map_err(|e| e.to_string())?;
+    file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(file)
+}
 
 /// Sibling copies preserve caller-relative paths without editing original files.
 #[derive(Default)]
 pub struct Prepared {
     pub text: String,
     pub uses_ypst_template: bool,
-    pub uses_template_show: bool,
     files: Vec<tempfile::NamedTempFile>,
     copies: BTreeMap<PathBuf, PathBuf>,
     active: BTreeSet<PathBuf>,
@@ -60,9 +76,6 @@ impl Prepared {
         }
         let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let parsed = Source::detached(source.clone());
-        if self.active.len() == 1 {
-            self.uses_template_show = uses_template_show(&parsed);
-        }
         let mut references = Vec::new();
         let mut uses_ypst_template = false;
         fn visit(
@@ -100,38 +113,28 @@ impl Prepared {
         );
         self.uses_ypst_template |= uses_ypst_template;
         let mut edits = if html && self.active.len() == 1 {
-            line_anchors(&parsed)
+            let mut edits = line_anchors(&parsed);
+            edits.push((0..0, HTML_LAYOUT_ADAPTER.into()));
+            edits
         } else {
             Vec::new()
         };
-        if html && self.active.len() == 1 {
-            edits.push((0..0, HTML_LAYOUT_ADAPTER.into()));
-        }
         for (range, name, bare) in references {
             if name.starts_with('@') {
-                if html && name.starts_with("@preview/cetz:") {
-                    // Let Typst resolve bindings and aliases normally. Re-export the
-                    // package through a shim instead of guessing which calls are CeTZ.
-                    let package = serde_json::to_string(&name).map_err(|e| e.to_string())?;
-                    let mut shim = tempfile::Builder::new()
-                        .prefix(".ypst-cetz-")
-                        .suffix(".typ")
-                        .tempfile_in(path.parent().unwrap())
-                        .map_err(|e| e.to_string())?;
-                    write!(shim, "#import {package}: *\n#let _ypst-original-canvas = canvas\n#let canvas(..args) = context {{\n  if target() == \"html\" {{\n    html.frame(_ypst-original-canvas(..args))\n  }} else {{\n    _ypst-original-canvas(..args)\n  }}\n}}\n")
-                        .map_err(|e| e.to_string())?;
-                    let relative = shim
-                        .path()
-                        .strip_prefix(root)
-                        .map_err(|e| e.to_string())?
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    let mut replacement = serde_json::to_string(&format!("/{relative}"))
-                        .map_err(|e| e.to_string())?;
-                    if let Some(name) = bare {
-                        replacement.push_str(&format!(" as {name}"));
+                // Re-export the package so Typst resolves aliases and other bindings.
+                let adapter = match name.as_str() {
+                    name if name.starts_with("@preview/cetz:") => {
+                        Some((".ypst-cetz-", include_str!("../html/cetz.typ")))
                     }
-                    edits.push((range, replacement));
+                    "@preview/physica:0.9.8" => {
+                        Some((".ypst-physica-", include_str!("../html/physica.typ")))
+                    }
+                    _ => None,
+                };
+                if html && let Some((prefix, adapter)) = adapter {
+                    let package = serde_json::to_string(&name).map_err(|e| e.to_string())?;
+                    let shim = sibling(path, prefix, &format!("#import {package}: *\n{adapter}"))?;
+                    edits.push((range, import_path(shim.path(), root, bare)?));
                     self.files.push(shim);
                 }
                 continue;
@@ -156,12 +159,7 @@ impl Prepared {
                 let copy = if !changed {
                     target.clone()
                 } else {
-                    let mut file = tempfile::Builder::new()
-                        .prefix(".ypst-source-")
-                        .suffix(".typ")
-                        .tempfile_in(target.parent().unwrap())
-                        .map_err(|e| e.to_string())?;
-                    file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+                    let file = sibling(&target, ".ypst-source-", &text)?;
                     let copy = file.path().to_owned();
                     self.files.push(file);
                     copy
@@ -170,24 +168,10 @@ impl Prepared {
                 copy
             };
             if copy != target {
-                let relative = copy
-                    .strip_prefix(root)
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                let mut replacement =
-                    serde_json::to_string(&format!("/{relative}")).map_err(|e| e.to_string())?;
-                if let Some(name) = bare {
-                    replacement.push_str(&format!(" as {name}"));
-                }
-                edits.push((range, replacement));
+                edits.push((range, import_path(&copy, root, bare)?));
             }
         }
-        let mut text = source;
-        edits.sort_by_key(|(range, _)| range.start);
-        for (range, value) in edits.into_iter().rev() {
-            text.replace_range(range, &value);
-        }
+        let text = apply_edits(source, edits)?;
         let text = if let Some(site) = site.filter(|_| html) {
             site.rewrite(&text, path, root)?
         } else {
@@ -199,114 +183,24 @@ impl Prepared {
     }
 }
 
-fn uses_template_show(source: &Source) -> bool {
-    let mut names = BTreeSet::new();
-    let mut modules = BTreeSet::new();
-    let mut wildcard_template_import = false;
-
-    fn collect_imports(
-        node: &LinkedNode<'_>,
-        names: &mut BTreeSet<String>,
-        modules: &mut BTreeSet<String>,
-        wildcard_template_import: &mut bool,
-    ) {
-        if let Some(import) = node.get().cast::<ast::ModuleImport>()
-            && matches!(import.source(), ast::Expr::Str(source) if source.get().split(':').next() == Some("@local/ypst-template"))
-        {
-            match import.imports() {
-                Some(ast::Imports::Items(items)) => {
-                    for item in items.iter() {
-                        if item.original_name().get() == "template" {
-                            names.insert(item.bound_name().get().to_string());
-                        }
-                    }
-                }
-                Some(ast::Imports::Wildcard) => {
-                    *wildcard_template_import = true;
-                }
-                None => {
-                    let module = import
-                        .new_name()
-                        .map(|name| name.get().to_string())
-                        .or_else(|| import.bare_name().ok().map(|name| name.to_string()));
-                    if let Some(module) = module {
-                        modules.insert(module);
-                    }
-                }
-            }
-        }
-        for child in node.children() {
-            collect_imports(&child, names, modules, wildcard_template_import);
-        }
+fn import_path(path: &Path, root: &Path, bare: Option<String>) -> Result<String, String> {
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|e| e.to_string())?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let mut replacement =
+        serde_json::to_string(&format!("/{relative}")).map_err(|e| e.to_string())?;
+    if let Some(name) = bare {
+        replacement.push_str(&format!(" as {name}"));
     }
-
-    fn contains_template_binding(
-        node: &LinkedNode<'_>,
-        names: &BTreeSet<String>,
-        modules: &BTreeSet<String>,
-        wildcard_template_import: bool,
-    ) -> bool {
-        if let Some(ast::Expr::Ident(name)) = node.get().cast::<ast::Expr>()
-            && (names.contains(name.get().as_str())
-                || (wildcard_template_import && name.get().as_str() == "template"))
-        {
-            return true;
-        }
-        if let Some(ast::Expr::FieldAccess(access)) = node.get().cast::<ast::Expr>()
-            && access.field().get().as_str() == "template"
-            && let ast::Expr::Ident(module) = access.target()
-            && modules.contains(module.get().as_str())
-        {
-            return true;
-        }
-        node.children().any(|child| {
-            contains_template_binding(&child, names, modules, wildcard_template_import)
-        })
-    }
-
-    fn find_template_use(
-        node: &LinkedNode<'_>,
-        names: &BTreeSet<String>,
-        modules: &BTreeSet<String>,
-        wildcard_template_import: bool,
-    ) -> bool {
-        let candidate = node
-            .get()
-            .cast::<ast::ShowRule>()
-            .map(|show| show.transform().to_untyped())
-            .or_else(|| {
-                node.get()
-                    .cast::<ast::FuncCall>()
-                    .map(|call| call.callee().to_untyped())
-            });
-        if candidate.is_some_and(|candidate| {
-            contains_template_binding(
-                &LinkedNode::new(candidate),
-                names,
-                modules,
-                wildcard_template_import,
-            )
-        }) {
-            return true;
-        }
-        node.children()
-            .any(|child| find_template_use(&child, names, modules, wildcard_template_import))
-    }
-
-    let root = LinkedNode::new(source.root());
-    collect_imports(
-        &root,
-        &mut names,
-        &mut modules,
-        &mut wildcard_template_import,
-    );
-    find_template_use(&root, &names, &modules, wildcard_template_import)
+    Ok(replacement)
 }
 
 /// Sparse anchors refer only to the entry source, before any rewriting.
 /// Deliberately stay in top-level markup: reusable content and included files
 /// can be rendered multiple times and would produce duplicate HTML IDs.
-fn line_anchors(source: &Source) -> Vec<(std::ops::Range<usize>, String)> {
+fn line_anchors(source: &Source) -> Vec<Edit> {
     let root = LinkedNode::new(source.root());
     let mut reserved = BTreeSet::new();
     fn labels(node: &LinkedNode<'_>, out: &mut BTreeSet<String>) {
@@ -369,23 +263,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_template_show_by_imported_symbol_not_rendered_html() {
-        for source in [
-            "#import \"@local/ypst-template:0.1.0\": template\n#show: template",
-            "#import \"@local/ypst-template:0.1.0\": template as doc_template\n#show: doc_template.with(theme: \"light\")",
-            "#import \"@local/ypst-template:0.1.0\" as theme\n#show: theme.template",
-            "#import \"@local/ypst-template:0.1.0\": *\n#show: template",
-        ] {
-            assert!(uses_template_show(&Source::detached(source)), "{source}");
-        }
-        let source = Source::detached(
-            "#import \"@local/ypst-template:0.1.0\": template\n#show heading: strong",
-        );
-        assert!(!uses_template_show(&source));
-        let source = Source::detached(
-            "#import \"@local/ypst-template:0.1.0\"\n#import \"other.typ\": template\n#show: template",
-        );
-        assert!(!uses_template_show(&source));
+    fn rejects_overlapping_edits() {
+        assert!(apply_edits("abc".into(), vec![(0..2, "a".into()), (1..3, "b".into())]).is_err());
     }
 
     #[test]
@@ -479,6 +358,39 @@ mod tests {
     }
 
     #[test]
+    fn physica_tensor_keeps_index_order_in_mathml() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let entry = root.join("note.typ");
+        let source = r#"#import "@preview/physica:0.9.8": tensor as indexed, pdv
+$ indexed(T, -i, +j, -k, +l) + pdv(f,x) $"#;
+        fs::write(&entry, source).unwrap();
+        assert_eq!(Prepared::new(&entry, &root, false).unwrap().text, source);
+        let prepared = Prepared::new(&entry, &root, true).unwrap();
+        let input = root.join("prepared.typ");
+        let output = root.join("out.html");
+        fs::write(&input, &prepared.text).unwrap();
+        let result = std::process::Command::new("typst")
+            .args(["compile", "--features", "html", "--root"])
+            .arg(&root)
+            .arg(input)
+            .arg(&output)
+            .output()
+            .unwrap();
+        let diagnostics = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{diagnostics}");
+        assert!(!diagnostics.contains("hide was ignored"), "{diagnostics}");
+        let html = fs::read_to_string(output).unwrap();
+        assert!(html.contains("<mfrac>"));
+        let scripts: Vec<_> = html
+            .split('<')
+            .filter(|tag| matches!(*tag, "msub>" | "msup>" | "msubsup>"))
+            .collect();
+        assert_eq!(scripts, ["msub>", "msup>", "msub>", "msup>"]);
+    }
+
+    #[test]
+    #[cfg(feature = "bundled-template")]
     fn cetz_imports_render_in_html_without_changing_pdf_sources() {
         if std::process::Command::new("typst")
             .arg("--version")
@@ -510,7 +422,7 @@ mod tests {
         ];
         for (import, canvas, draw) in imports {
             let source = format!(
-                "#import \"/lib.typ\": template\n#show: template\n{import}\n#let render = {canvas}\n#let drawing = render({{ import {draw}: *; circle((0, 0), radius: 1, fill: rgb(\"#12ab34\")); content((0, 0), [$x$]) }})\n#figure(drawing, caption: [CeTZ test])\n#html.frame(drawing)\n"
+                "#import \"/ypst-template/lib.typ\": template\n#show: template\n{import}\n#let render = {canvas}\n#let drawing = render({{ import {draw}: *; circle((0, 0), radius: 1, fill: rgb(\"#12ab34\")); content((0, 0), [$x$]) }})\n#figure(drawing, caption: [CeTZ test])\n#html.frame(drawing)\n"
             );
             fs::write(&entry, &source).unwrap();
             for html in [true, false] {
@@ -565,8 +477,11 @@ mod tests {
         let dir = tempfile::tempdir_in(&root).unwrap();
         let entry = dir.path().join("grid.typ");
         for (name, template) in [("standalone", false), ("template", true)] {
+            if template && !cfg!(feature = "bundled-template") {
+                continue;
+            }
             let prefix = if template {
-                "#import \"/lib.typ\": template\n#show: template\n"
+                "#import \"/ypst-template/lib.typ\": template\n#show: template\n"
             } else {
                 ""
             };
