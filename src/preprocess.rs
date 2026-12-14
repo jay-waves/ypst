@@ -359,6 +359,13 @@ mod tests {
 
     #[test]
     fn physica_tensor_keeps_index_order_in_mathml() {
+        if std::process::Command::new("typst")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(dir.path()).unwrap();
         let entry = root.join("note.typ");
