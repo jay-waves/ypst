@@ -433,14 +433,7 @@ pub fn compile(values: Vec<String>) -> Result<(), String> {
     let root = dunce::canonicalize(shared_root()).map_err(|e| e.to_string())?;
     let relative = preview_relative_url(&root, &page)?;
     notify(ADDRESS, &root, Some(&relative), fragment.as_deref())?;
-    let mut url =
-        url::Url::parse(&format!("http://{ADDRESS}/{relative}")).map_err(|e| e.to_string())?;
-    url.set_fragment(
-        fragment
-            .as_deref()
-            .map(|s| s.strip_prefix('#').unwrap_or(s)),
-    );
-    println!("{url}");
+    println!("http://{ADDRESS}/{relative}");
     Ok(())
 }
 

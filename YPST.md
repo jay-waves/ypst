@@ -75,8 +75,9 @@ reserve their IDs. Anchor insertions and import rewrites are applied in reverse
 source-offset order so rewriting does not change recorded line numbers.
 PDF preprocessing does not inject anchors.
 
-The CLI assembles shared link, table, heading and navigation scripts in
-`browser_scripts`. Template bundles also include footnote handling. Standalone
+The CLI assembles shared link, footnote, table, heading and navigation scripts
+in `browser_scripts`. For template-free HTML, `footnotes.js` wraps plain decimal
+markers in brackets and preserves Typst’s numbering. Standalone
 template output reads the same scripts in `ypst-template/html/html.typ` so native Typst can
 render it directly. For template-free HTML the CLI injects the shared scripts
 once, independently of the theme setting.
@@ -156,6 +157,10 @@ in template-free HTML. Standalone MathML embeds the bundled New Computer Modern
 Math font; site output stores it in the hashed shared-assets directory.
 MathML text uses the document font and native math sizing so text and digits
 at the same script depth scale together.
+Typst 0.15 drops `math.overline` in MathML. The HTML layout adapter emits a
+combining overline (U+0305) in `mover`. The CLI marks its operator with
+`data-ypst-overline` so the stylesheet can span the base with a border when
+the font supplies only a fixed-width glyph. PDF keeps native overlines.
 HTML postprocessing marks plain round and square MathML delimiters with
 `data-ypst-fence` so `html/mathml.css` can trim excess space around stretchy
 glyphs without changing vertical bars or operators with explicit attributes.
@@ -167,7 +172,7 @@ local fallbacks. PDF remains available with `ypst compile note.typ note.pdf`.
 
 | Package | Use with this template |
 | --- | --- |
-| [ctheorems](https://typst.app/universe/package/ctheorems/) | External package. Its `thmrules` unwraps figures, so the document adds a `.ctheorem` wrapper after that rule for HTML styling. See [README](README.md#migrating-theorem-environments). |
+| [MATH.typ](MATH.typ) | Standalone example module. A custom figure kind supplies native references and a shared counter. Its show rule exposes the body for HTML and PDF. |
 | [Physica](https://typst.app/universe/package/physica/) | Derivatives, vector calculus, and other scientific notation. Import as a module to avoid name collisions; see `examples/scientific.typ`. |
 | [CeTZ](https://typst.app/universe/package/cetz/) | Custom vector drawings. `ypst` automatically adapts literal `@preview/cetz:...` imports for HTML, rendering canvases as SVG. Module aliases, named/wildcard imports, and local include/import dependencies are supported; PDF keeps native drawings. See `examples/scientific.typ`. |
 | [headcount](https://typst.app/universe/package/headcount/) | Chapter-dependent native counters. Integrated into equations, figures, and tables. |
@@ -344,7 +349,9 @@ server revalidates these images using ETags. Site exports keep the existing
 content-based image names under `_shared/typst/images`.
 
 After publishing the HTML, `serve INPUT` sends the server a loopback HTTP notification. Pass
-`--fragment section` (with or without `#`) to include the fragment in both the printed URL and the notification.
+`--fragment section` (with or without `#`) to include the fragment in the notification.
+Keep stdout free of fragments so editors can compare page URLs across cursor
+moves and append the fragment once when opening a tab.
 The server reads the revision before serving the HTML. A same-origin SharedWorker
 keeps one SSE connection for open previews and signals tabs to check their page
 revisions after changes or reconnects. Browsers where the worker cannot start

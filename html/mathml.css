@@ -94,6 +94,14 @@ mfrac {
   font-feature-settings: "dtls";
 }
 
+/* New Computer Modern's combining overline does not stretch in Chrome.
+   Keep the MathML accent for readers and size the rule to the whole base. */
+m|mover:has(> m|mo[data-ypst-overline]:last-child) {
+  border-top: max(1px, 0.045em) solid currentColor;
+  padding-top: 0.1em;
+  & > m|mo[data-ypst-overline] { font-size: 0; opacity: 0; }
+}
+
 /* Keep conditions distinct from values, including negative branches. */
 m|mtable.cases > m|mtr > m|mtd + m|mtd {
   padding-inline-start: 0.6em;

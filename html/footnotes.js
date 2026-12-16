@@ -46,6 +46,7 @@
         const endnotes = document.querySelector('[role="doc-endnotes"]');
         if (!endnotes) return;
 
+        const templateFree = !document.querySelector('[data-ypst-template="true"]');
         const notes = new Map([...endnotes.querySelectorAll('li[id]')].map(note => [note.id, note]));
         const panels = new WeakMap();
         const insertedAfter = new Map();
@@ -100,6 +101,10 @@
                 converted.add(sourceId);
             }
 
+            // Keep Typst's counter and any custom formatting such as [a].
+            if (templateFree && !reference.childElementCount && /^\d+$/.test(reference.textContent)) {
+                reference.textContent = `[${reference.textContent}]`;
+            }
             if (!reference.id) reference.id = `inline-footnote-ref-${++index}`;
             panel.references.push(reference);
             reference.href = new URL(`#${panel.note.id}`, document.URL).href;

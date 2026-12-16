@@ -15,24 +15,6 @@
       ""
     ]
   },
-  "Set up ctheorems": {
-    "prefix": "ctheorems",
-    "body": [
-      "#import \"@preview/ctheorems:1.1.3\": thmrules, thmbox, thmproof",
-      "#show: thmrules",
-      "#show figure.where(kind: \"thmenv\"): it => context {",
-      "  if target() != \"html\" { return it }",
-      "  show pad: box => box.body",
-      "  show h: _ => [ ]",
-      "  html.div(class: \"ctheorem\", it)",
-      "}",
-      "#let theorem = thmbox(\"theorem\", \"Theorem\", base_level: 1)",
-      "#let lemma = thmbox(\"lemma\", \"Lemma\", base_level: 1)",
-      "#let proof = thmproof(\"proof\", \"Proof\")",
-      "#let definition = thmbox(\"definition\", \"Definition\", base_level: 1)",
-      "#let corollary = thmbox(\"corollary\", \"Corollary\", base_level: 1)"
-    ]
-  },
   "Theorem": {
     "prefix": "thm",
     "body": [

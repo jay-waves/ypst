@@ -10,3 +10,5 @@
 #show pad: it => context { if target() == "html" { it.body } else { it } }
 #show stack: it => context { if target() == "html" { it.children.map(html.div).join() } else { it } }
 #show place: it => context { if target() == "html" { it.body } else { it } }
+// Typst 0.15 drops overline during MathML export. Preserve it as an accent.
+#show math.overline: it => context { if target() == "html" { math.accent(it.body, "\u{0305}") } else { it } }

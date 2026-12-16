@@ -10,17 +10,8 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = r'''#import "../ypst-template/lib.typ": *
 #show: template
-#import "@preview/ctheorems:1.1.3": thmrules, thmbox, thmproof
-#show: thmrules
-#show figure.where(kind: "thmenv"): it => context {
-  if target() != "html" { return it }
-  show pad: box => box.body
-  show h: _ => [ ]
-  html.div(class: "ctheorem", it)
-}
-#let theorem = thmbox("theorem", "Theorem", supplement: [Thm.], base_level: 1)
-#let lemma = thmbox("lemma", "Lemma", base_level: 1)
-#let proof = thmproof("proof", "Proof")
+#import "../MATH.typ": *
+#show: math-rules
 #front-matter[= Preface]
 = One
 #theorem[Named][First.] <t1>
@@ -43,6 +34,8 @@ Refs: @t1; @t2; @l1; @t3; @t4; @t5; @t6; @e1; @e2; @e3; @f1; @f2; @b1; @b2.
 #theorem(numbering: none)[Unnumbered.]
 #theorem[Next.] <t6>
 #proof[Done.]
+#example[Sample.] <sample>
+See @sample.
 #context {
   assert(counter(math.equation).at(<e2>) == (2,))
   assert(counter(math.equation).at(<e3>) == (1,))
@@ -76,8 +69,8 @@ class NumberingTests(unittest.TestCase):
                     document = output.read_text(encoding="utf-8")
                     refs = dict(re.findall(r'<a href="#([^"]+)"[^>]*>(.*?)</a>', document))
                     expected = {
-                        "t1": "Thm. 1.1", "t2": "Thm. 1.2", "l1": "Lemma 1.1",
-                        "t3": "Thm. 1.3", "t4": "Thm. 1.4", "t5": "Thm. 2.1", "t6": "Thm. 2.2",
+                        "t1": "Theorem 1.1", "t2": "Theorem 1.2", "l1": "Lemma 1.3",
+                        "t3": "Theorem 1.4", "t4": "Theorem 1.5", "t5": "Theorem 2.1", "t6": "Theorem 2.2",
                         "e1": "Eq. 1.1", "e2": "Eq. 1.2", "e3": "Eq. 2.1",
                         "f1": "Fig. 1.1", "f2": "Fig. 2.1",
                         "b1": "Tab. 1.1", "b2": "Tab. 2.1",
@@ -87,9 +80,14 @@ class NumberingTests(unittest.TestCase):
                         self.assertIn('id="' + label + '"', document)
                     self.assertEqual(re.findall(r'class="equation-number">(.*?)</div>', document),
                                      ["(1.1)", "(1.2)", "(2.1)"])
-                    self.assertEqual(document.count('class="ctheorem"'), 9)
+                    self.assertEqual(document.count('class="theorem"'), 7)
+                    self.assertIn('<section class="proof"', document)
+                    self.assertRegex(document, r'<section class="proof"[^>]*text-align: start;')
+                    self.assertIn('class="example"', document)
+                    self.assertEqual(" ".join(html.unescape(refs["sample"]).split()), "Example 2.3")
                     self.assertIn("(Named)", document)
-                    self.assertIn("Done.", document)
+                    self.assertIn("<em>Proof</em>. Done.", document)
+                    self.assertRegex(document, r'class="qed"[^>]*><(?:math|svg)\b')
 
     def test_equation_prefix_follows_target_scope(self):
         source_text = r'''#import "../ypst-template/lib.typ": *

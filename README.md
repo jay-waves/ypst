@@ -56,13 +56,16 @@ ypst compile note.typ --root . --site-root _site
 ```
 
 ypst applies its built-in theme by default to HTML without `ypst-template`.
-Use `--no-default-css` for a custom theme. Heading controls, line navigation
+In template-free HTML, `#footnote[...]` produces numbered links such as `[1]`
+and `[2]`. Click a link to show or hide the note below its paragraph.
+Use `--no-default-css` for a custom theme. Footnotes, heading controls, line navigation
 and MathML layout stay active. `--default-css` remains supported. Neither
 flag overrides the template's own theme. Standalone HTML embeds the styles; site output shares them in
 the page's hashed asset directory. HTML without the template also gets
 collapsible heading sections. When MathML is present, standalone HTML embeds
 the bundled New Computer Modern Math font; site output shares it in the hashed
-asset directory.
+asset directory. In HTML, `$overline(x+y)$` draws a line across the entire
+expression with or without the template.
 
 Site output writes `_site/note.typ/index.html`; deploy the entire `_site`
 directory. Write links relative to the output page. Pass native compiler options
@@ -81,39 +84,33 @@ PDF defaults to light A4 portrait in one column. To change the layout, replace
 | Package | Tested behavior |
 | --- | --- |
 | [CeTZ 0.5.2](https://typst.app/universe/package/cetz/) | ypst adapts literal imports to render canvases as SVG in HTML. PDF uses native drawings. |
-| [ctheorems 1.1.3](https://typst.app/universe/package/ctheorems/) | The template and default theme style the HTML wrapper below. The package handles numbering, proofs and references. |
 | [Physica 0.9.8](https://typst.app/universe/package/physica/) | Derivatives and vector operators use Typst math. For literal imports of this version, ypst preserves mixed upper and lower tensor index order in MathML. See [scientific examples](examples/scientific.typ). |
 | [headcount 0.1.1](https://typst.app/universe/package/headcount/) | The template uses chapter counters for equations, figures and tables. |
 
-### Migrating theorem environments
+## Standalone math environments
 
-Remove `theorem`, `lemma`, `definition`, `corollary` and `proof` from template
-imports. Define the environments you need with ctheorems. Place the following
-after `#show: template` if you use the template. Without it, use
-`ypst compile note.typ` and enable heading numbering for chapter
-numbers with `#set heading(numbering: "1.")`.
+Copy [MATH.typ](MATH.typ) beside your document. Apply its rule after any template.
 
-```typst
-#import "@preview/ctheorems:1.1.3": thmrules, thmbox, thmproof
-#show: thmrules
-#show figure.where(kind: "thmenv"): it => context {
-  if target() != "html" { return it }
-  show pad: box => box.body
-  show h: _ => [ ]
-  html.div(class: "ctheorem", it)
-}
-#let theorem = thmbox("theorem", "Theorem", base_level: 1)
-#let proof = thmproof("proof", "Proof")
+```typ
+#import "MATH.typ": *
+#show: math-rules
 
-= Squares
 #theorem[Nonnegativity][For real $x$, $x^2 >= 0$.] <squares>
-#proof[The product of two equal real numbers is nonnegative.]
-See @squares.
+#proof[A square is a product of two factors of the same sign or zero.]
+#example[By @squares, $(-3)^2 >= 0$.]
 ```
 
-Keep the wrapper rule after `#show: thmrules`. It marks HTML for styling and
-passes PDF content through unchanged. See [components](examples/components.typ)
-for all five environments or insert the `ctheorems` snippet from `ypst-template/snippets.json`.
+Theorem, lemma, proposition, corollary, definition and example share one
+sequence that restarts at each numbered level-one heading (1.1, 1.2, 2.1).
+Enable heading numbers with `#set heading(numbering: "1.1")` if needed.
+Before the first numbered chapter, statements use plain integers (1, 2, 3).
+Use `numbering: none` to skip a number. All environments are unframed by
+default. Use `framed: true` to add a thin border.
+
+Proofs are unnumbered and end with a right-aligned `$square$`. After a display
+equation the mark falls on a separate line. To keep it inside the equation,
+use `#proof(qed: false)[Hence $ x - x = 0 quad square $]`.
+HTML uses a labeled section with the environment name as its class.
 
 ## Images and drawings
 
@@ -144,8 +141,9 @@ For existing HTML, open the URL printed by `serve --site-root`. The server runs
 until Ctrl+C. After updating the files, rerun the command with the same directory
 and port to refresh open tabs. Standalone HTML opened directly does not auto-reload.
 
-`--fragment L42` and `--fragment '#L42'` both add `#L42` to the printed URL
-and jump in open previews, with or without the template. If line 42 has no
+`--fragment L42` and `--fragment '#L42'` both jump to line 42 in open
+previews, with or without the template. The printed URL stays the same across
+line changes. Append `#L42` once when opening the preview for the first time. If line 42 has no
 anchor, ypst uses the preceding heading or paragraph start, or the first
 anchor if none precedes it. Line numbers refer only to the entry file in HTML. Use a named fragment to jump to a label.
 

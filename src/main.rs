@@ -133,17 +133,15 @@ fn math_font_name() -> String {
 }
 
 // Keep the inline Typst entry point in ypst-template/html/html.typ in the same order.
-fn browser_scripts(template: bool) -> String {
-    let mut scripts = vec![include_str!("../html/links.js")];
-    if template {
-        scripts.push(include_str!("../html/footnotes.js"));
-    }
-    scripts.extend([
+fn browser_scripts() -> String {
+    [
+        include_str!("../html/links.js"),
+        include_str!("../html/footnotes.js"),
         include_str!("../html/table-wrap.js"),
         include_str!("../html/headings.js"),
         include_str!("../html/line_navigation.js"),
-    ]);
-    scripts.join("\n")
+    ]
+    .join("\n")
 }
 
 fn shared_assets(
@@ -162,7 +160,7 @@ fn shared_assets(
     }
     let js;
     if template {
-        js = format!("(() => {{\n{}\n}})();\n", browser_scripts(true));
+        js = format!("(() => {{\n{}\n}})();\n", browser_scripts());
         files.push(("theme.js", js.as_bytes()));
     }
     files.push((font_name.as_str(), MATH_FONT));
@@ -392,7 +390,8 @@ const SERVE_HELP: &str = r#"Usage: ypst serve INPUT [--root DIR] [--fragment FRA
     Compile once into the managed preview directory, start or reuse the ypst
     background server at 127.0.0.1:8766, print the page URL to stdout, then exit.
     Rerun after edits to reload open pages. --fragment selects a source line
-    (L42) or a named anchor. --root defaults to the working directory.
+    (L42) or a named anchor in open previews. The printed URL omits the fragment.
+    --root defaults to the working directory.
     This mode rejects --site-root.
     --no-default-css skips the built-in theme for template-free HTML.
     --default-css explicitly enables the default behavior.
@@ -842,7 +841,7 @@ fn finish_html(
     let has_mathml = output.contains("<math");
     let mut resources = Vec::new();
     if has_mathml {
-        output = mark_math_fences(&output);
+        output = mark_math_operators(&output);
         if let Some(prefix) = prefix {
             let url = &format!("{prefix}mathml.css");
             resources.push(format!(
@@ -861,7 +860,7 @@ fn finish_html(
     if !template {
         resources.push(format!(
             "<script data-ypst-heading-hooks>\ndocument.addEventListener('DOMContentLoaded', () => {{\n{}\n}});\n</script>",
-            browser_scripts(false)
+            browser_scripts()
         ));
     }
     if default_css && !template {
@@ -962,9 +961,9 @@ fn html_tokens() -> &'static Regex {
     &TAGS
 }
 
-// CSS cannot select operators by glyph. Mark only Typst's plain delimiters,
+// CSS cannot select operators by glyph. Mark plain delimiters and overline accents,
 // preserving explicit spacing and stretch attributes on customized operators.
-fn mark_math_fences(html: &str) -> String {
+fn mark_math_operators(html: &str) -> String {
     let mut output = String::with_capacity(html.len());
     let mut cursor = 0;
     let mut in_math = false;
@@ -979,6 +978,12 @@ fn mark_math_fences(html: &str) -> String {
             tag if tag == "<math>" || tag.starts_with("<math ") => in_math = true,
             "<mo>" if in_math => {
                 let tail = &html[tag.end()..];
+                if tail.starts_with("\u{0305}</mo></mover>") {
+                    output.push_str(&html[cursor..tag.start()]);
+                    output.push_str(r#"<mo stretchy="true" data-ypst-overline>"#);
+                    cursor = tag.end();
+                    continue;
+                }
                 let kind = if tail.starts_with("(</mo>") || tail.starts_with(")</mo>") {
                     "round"
                 } else if tail.starts_with("[</mo>") || tail.starts_with("]</mo>") {
@@ -1066,10 +1071,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn html_preserves_overlines_without_changing_other_accents_or_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let entry = root.join("note.typ");
+        let source = "$overline(x) + overline(x+y) + macron(x)$";
+        fs::write(&entry, source).unwrap();
+        assert_eq!(
+            preprocess::Prepared::new(&entry, &root, false)
+                .unwrap()
+                .text,
+            source
+        );
+        let prepared = preprocess::Prepared::new(&entry, &root, true).unwrap();
+        let input = root.join("prepared.typ");
+        fs::write(&input, prepared.text).unwrap();
+        let output = root.join("note.html");
+        let result = match std::process::Command::new("typst")
+            .args(["compile", "--features", "html"])
+            .arg(input)
+            .arg(&output)
+            .output()
+        {
+            Ok(result) => result,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => panic!("{e}"),
+        };
+        let diagnostics = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{diagnostics}");
+        assert!(
+            !diagnostics.contains("overline was ignored"),
+            "{diagnostics}"
+        );
+        let html = mark_math_operators(&fs::read_to_string(output).unwrap());
+        assert_eq!(html.matches("data-ypst-overline>\u{305}</mo>").count(), 2);
+        assert!(html.contains("<mo>\u{304}</mo>"));
+    }
+
+    #[test]
     fn only_plain_math_fences_are_marked() {
         let html = r#"<script>"<math><mo>(</mo></math>"</script><math><mo>(</mo><mo>|</mo><mo lspace="0em">)</mo></math><math display="block"><mo>]</mo></math><mo>(</mo>"#;
         assert_eq!(
-            mark_math_fences(html),
+            mark_math_operators(html),
             r#"<script>"<math><mo>(</mo></math>"</script><math><mo data-ypst-fence="round">(</mo><mo>|</mo><mo lspace="0em">)</mo></math><math display="block"><mo data-ypst-fence="square">]</mo></math><mo>(</mo>"#
         );
     }
@@ -1177,7 +1220,7 @@ mod tests {
     }
 
     #[test]
-    fn template_free_html_keeps_navigation_with_either_theme_setting() {
+    fn template_free_html_keeps_footnotes_and_navigation_with_either_theme_setting() {
         let dir = tempfile::tempdir().unwrap();
         let page = dir.path().join("note.html");
         fs::write(&page, "<html><head></head><body><p>Note</p></body></html>").unwrap();
@@ -1193,6 +1236,10 @@ mod tests {
         let html = fs::read_to_string(&page).unwrap();
         assert!(html.contains("data-ypst-default-css"));
         assert!(html.contains("data-ypst-heading-hooks"));
+        assert_eq!(
+            html.matches(include_str!("../html/footnotes.js")).count(),
+            1
+        );
         assert!(html.contains(include_str!("../html/line_navigation.js")));
 
         fs::write(&page, "<html><head></head><body><p>Note</p></body></html>").unwrap();
@@ -1208,6 +1255,10 @@ mod tests {
         let html = fs::read_to_string(&page).unwrap();
         assert!(!html.contains("data-ypst-default-css"));
         assert!(html.contains("data-ypst-heading-hooks"));
+        assert_eq!(
+            html.matches(include_str!("../html/footnotes.js")).count(),
+            1
+        );
         assert!(html.contains(include_str!("../html/line_navigation.js")));
     }
 
